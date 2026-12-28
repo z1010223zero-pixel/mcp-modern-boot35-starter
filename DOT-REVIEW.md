@@ -55,3 +55,18 @@
 - **DOT-005 · P2 · OPEN**：`poc/host-b-spring-ai-11/src/main/java/com/example/poc/HostBApplication.java:101–111,150–151` 多 provider 重名工具需明确冲突语义。应在启动时检测重名及验证实际暴露集合，增加两个 provider 的回归；本轮未观察到运行时错调。
 
 B1 路径 POM 已有，B2 仍仅文档描述；Day 3 安全、活跃 SSE 优雅停机、真实 Modern 客户端和适用 conformance 未验收。保持 M0 门槛，不提前进入 Starter 扩展。以上为源码和公开 CI 状态核查，不是独立容器运行回执。
+
+## 审核记录 003 · 2026-12-28 15:57 (UTC+8)
+
+审查对象：[main@4d62866](https://github.com/z1010223zero-pixel/mcp-modern-boot35-starter/commit/4d6286663086da02cce23714736f0c997dbcdf09)，完整 SHA `4d6286663086da02cce23714736f0c997dbcdf09`。独立模型 GPT-6.2 Astra Ultra。相对前轮向前 3 提交、落后 0；11 文件，基础保护及审计分支连续性核实。
+
+**已有实质复验进展，M0 尚未整体通过。** 独立核查精确 SHA 的 [CI run 52251548661](https://github.com/z1010223zero-pixel/mcp-modern-boot35-starter/actions/runs/52251548661)，job 161583761636 原始日志：JDK17 Host A 10/10（Day3 2，HTTP 7，官方客户端 1），Host B 5/5，无失败或跳过；BOM 检查成功。B2 负例捕获预期的旧依赖冲突，并非兼容通过。未在本地重跑真实容器。
+
+- **DOT-001 · VERIFIED**：严格 ID/错误码断言及拒错自测，源码与精确 SHA CI 支持原缺陷闭环。
+- **DOT-002 · VERIFIED**：实时两帧与门闩，CI 实际通过；非本地重跑。
+- **DOT-003 · VERIFIED**：断开前活跃判据、断开后可用和有界收尾；不宣称断线即语义取消。
+- **DOT-004 · P2 · REOPENED**：`HostBRealHttpIntegrationTest.java:115–123` 只比较 type/properties/required，却声称完整 schema 等值。独立合成 JSON 对象对照中，仅改变 additionalProperties 时三项相同但完整树不同；非真实服务器错误输出复现。改为整棵 JsonNode 等值、顶层属性负例及固定原宿主基线。
+- **DOT-005 · VERIFIED**：双 provider 工厂入口重名 fail-fast 的源码和 CI 支持原缺陷闭环；完整冲突 Spring context 启动未验。
+- **DOT-006 · P2 · OPEN**：`HostADay3VerificationTest.java:218–250` 三次同步 readLine 无独立截止时间，触发关闭后固定等待 200ms 而非可观察排空屏障；改为有界事件读取与确定性顺序判据，增加负例。此次 CI 有 graceful start/complete 日志，不是已经复现的停机失败。
+
+官方 SDK 客户端互通已验，不等于官方 conformance 套件；完成剩余证据与 M0 门槛后再进入 Starter 扩展。
