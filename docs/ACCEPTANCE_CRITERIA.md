@@ -28,7 +28,8 @@
 
 ### M0 Day 3 (Security & Go/No-Go)
 - [x] Explicit shared-key `HmacRequestStateCodec` verification (cross-instance resume, wrong-key/tamper/principal/tenant/TTL rejection, and plaintext non-confidentiality check in `HostADay3VerificationTest`).
-- [ ] Multi-round-trip HTTP MRTR end-to-end resume, dual-key rotation, and external replay deduplication (deferred to M1/M2 scope).
+- [x] Real two-node embedded Tomcat `10.1.55` HTTP MRTR continuation verified (`HostAMultiNodeMrtrHttpTest`: Node 1 seals `requestState` via shared-key `HmacRequestStateCodec`, Node 2 resumes over HTTP, and cross-principal hijack / mid-token tamper are rejected with HTTP `400` + JSON-RPC `-32602`).
+- [ ] Business-level MRTR idempotency / external replay deduplication and dual-key rotation (deferred to M1/M2 scope).
 - [ ] Independent review by Dot (`dot-audit/DOT-REVIEW.md`) and final M0 Go/No-Go decision before M1 Starter expansion.
 
 ## 3. Audit & Verification Policy
