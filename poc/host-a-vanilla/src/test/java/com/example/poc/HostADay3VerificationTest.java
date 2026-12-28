@@ -361,6 +361,78 @@ class HostADay3VerificationTest {
         }
     }
 
+    @Test
+    void test5_forcedShutdownTimeoutCompletesBoundedWhenSseExceedsShutdownPhase() throws Exception {
+        // Forced shutdown path: timeout-per-shutdown-phase (400ms) is shorter than the blocked SSE task (4000ms).
+        // Pass via CLI args so it overrides application.yml's 5s default; never release allowFinish.
+        ConfigurableApplicationContext ctx = new SpringApplicationBuilder(HostAApplication.class)
+            .run(
+                "--server.port=0",
+                "--server.shutdown=graceful",
+                "--spring.lifecycle.timeout-per-shutdown-phase=400ms"
+            );
+        assertThat(ctx.getEnvironment().getProperty("spring.lifecycle.timeout-per-shutdown-phase"))
+            .isEqualTo("400ms");
+
+        ExecutorService shutdownExec = Executors.newSingleThreadExecutor();
+        ExecutorService readerExec = Executors.newSingleThreadExecutor();
+        String taskId = "force-stop-" + UUID.randomUUID();
+        HostAApplication.StreamGateRegistry gates = ctx.getBean(HostAApplication.StreamGateRegistry.class);
+        ObjectMapper objectMapper = ctx.getBean(ObjectMapper.class);
+        gates.registerTask(taskId);
+
+        try {
+            int port = ((ServletWebServerApplicationContext) ctx).getWebServer().getPort();
+            HttpClient http = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(5)).build();
+            String basic = "Basic " + Base64.getEncoder().encodeToString("alice:secret".getBytes(StandardCharsets.UTF_8));
+            String body = """
+                {"jsonrpc":"2.0","id":100,"method":"tools/call","params":{"name":"stream_gated","arguments":{"taskId":"%s","maxWaitMs":4000},"_meta":{"io.modelcontextprotocol/protocolVersion":"%s","io.modelcontextprotocol/clientCapabilities":{},"progressToken":"tok-%s"}}}
+                """.formatted(taskId, PROTOCOL_VERSION, taskId);
+
+            HttpRequest req = HttpRequest.newBuilder()
+                .uri(URI.create("http://127.0.0.1:" + port + "/mcp"))
+                .timeout(Duration.ofSeconds(10))
+                .header("Content-Type", "application/json")
+                .header("Accept", "application/json, text/event-stream")
+                .header("MCP-Protocol-Version", PROTOCOL_VERSION)
+                .header("Mcp-Method", "tools/call")
+                .header("Mcp-Name", "stream_gated")
+                .header("Authorization", basic)
+                .POST(HttpRequest.BodyPublishers.ofString(body))
+                .build();
+
+            HttpResponse<InputStream> resp = http.send(req, HttpResponse.BodyHandlers.ofInputStream());
+            assertThat(resp.statusCode()).isEqualTo(200);
+
+            try (BufferedReader reader = new BufferedReader(new InputStreamReader(resp.body(), StandardCharsets.UTF_8))) {
+                String firstData = readNextDataLineBounded(readerExec, reader, 3000);
+                assertThat(firstData).isNotNull();
+                JsonNode p1 = objectMapper.readTree(firstData);
+                assertThat(p1.path("params").path("message").asText()).isEqualTo("step-1:" + taskId);
+                assertThat(gates.awaitCompleted(taskId, 50)).isFalse();
+
+                // Close without releasing the gate; shutdown phase must time out and finish well before maxWaitMs (4000ms)
+                long startNanos = System.nanoTime();
+                Future<?> shutdownFuture = shutdownExec.submit(ctx::close);
+                shutdownFuture.get(3500, TimeUnit.MILLISECONDS);
+                long elapsedMs = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - startNanos);
+
+                assertThat(ctx.isActive()).isFalse();
+                assertThat(elapsedMs).isGreaterThanOrEqualTo(300L);
+                // After forced shutdown, new requests must be rejected at connector level
+                assertThat(probeOnce(port, basic, 500)).isEqualTo(ProbeOutcome.REJECTED_CONNECT);
+            }
+        } finally {
+            gates.allowFinish(taskId);
+            gates.clear(taskId);
+            if (ctx.isActive()) {
+                ctx.close();
+            }
+            shutdownExec.shutdownNow();
+            readerExec.shutdownNow();
+        }
+    }
+
     private static ProbeOutcome awaitConfirmedDrainRejection(
             int port, String basicAuth, long perRequestTimeoutMs, long overallDeadlineMs) throws InterruptedException {
         long deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(overallDeadlineMs);

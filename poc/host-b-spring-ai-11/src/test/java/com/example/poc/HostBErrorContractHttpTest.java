@@ -28,11 +28,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 /**
  * Real HTTP verification of the stabilized public error contract for Spring AI tool bridging (Issue #1).
- * Uses synthetic, non-secret error markers to prove:
- * - direct and multi-layer wrapped AccessDeniedException map to stable ACCESS_DENIED without leaking markers,
- * - direct and multi-layer wrapped allowlisted PublicBusinessException map to BUSINESS_ERROR: <message>,
- * - direct and multi-layer wrapped internal exceptions map to sanitized TOOL_ERROR without leaking markers,
- * - normal calls return isError=false.
+ * Uses decoupled literal expectations and full-envelope raw response checks (no internal marker leakage).
  */
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 @Import(HostBErrorContractHttpTest.SyntheticErrorToolsConfig.class)
@@ -109,7 +105,9 @@ class HostBErrorContractHttpTest {
         }
     }
 
-    private JsonNode callTool(int id, String name) throws Exception {
+    private record CallResponse(String rawBody, JsonNode result) {}
+
+    private CallResponse callTool(int id, String name) throws Exception {
         String basic = "Basic " + Base64.getEncoder().encodeToString("alice:secret".getBytes(StandardCharsets.UTF_8));
         String body = "{\"jsonrpc\":\"2.0\",\"id\":" + id + ",\"method\":\"tools/call\",\"params\":{\"name\":\""
             + name + "\",\"arguments\":{}," + META + "}}";
@@ -130,42 +128,45 @@ class HostBErrorContractHttpTest {
         assertThat(root.get("id").isIntegralNumber()).isTrue();
         assertThat(root.get("id").intValue()).isEqualTo(id);
         assertThat(root.has("error")).isFalse();
-        return root.path("result");
+        return new CallResponse(resp.body(), root.path("result"));
     }
 
     @Test
     void testDirectAndMultiLayerWrappedErrorsFollowStablePublicContractOverRealHttp() throws Exception {
         // 1. Normal call -> isError=false
-        JsonNode ok = callTool(10, "synth_ok");
-        assertThat(ok.path("isError").asBoolean()).isFalse();
-        assertThat(ok.path("content").get(0).path("text").asText()).isEqualTo("ok:synthetic");
+        CallResponse ok = callTool(10, "synth_ok");
+        assertThat(ok.result().path("isError").asBoolean()).isFalse();
+        assertThat(ok.result().path("content").get(0).path("text").asText()).isEqualTo("ok:synthetic");
 
-        // 2. Direct & 3-layer wrapped AccessDeniedException -> ACCESS_DENIED, no internal marker leaked
+        // 2. Direct & 3-layer wrapped AccessDeniedException -> literal "ACCESS_DENIED", zero marker in full raw envelope
         for (String tool : new String[]{"synth_auth_direct", "synth_auth_wrapped_3x"}) {
-            JsonNode res = callTool(11, tool);
-            assertThat(res.path("isError").asBoolean()).isTrue();
-            String text = res.path("content").get(0).path("text").asText();
-            assertThat(text).isEqualTo(HostBApplication.PUBLIC_ACCESS_DENIED);
-            assertThat(text).doesNotContain(INTERNAL_AUTH_MARKER);
+            CallResponse res = callTool(11, tool);
+            assertThat(res.result().path("isError").asBoolean()).isTrue();
+            assertThat(res.result().path("content").get(0).path("text").asText()).isEqualTo("ACCESS_DENIED");
+            assertThat(res.rawBody()).doesNotContain(INTERNAL_AUTH_MARKER);
+            assertThat(res.rawBody()).doesNotContain("middle-layer");
+            assertThat(res.rawBody()).doesNotContain("outer-layer");
         }
 
-        // 3. Direct & 3-layer wrapped allowlisted business error -> BUSINESS_ERROR: <public message>
+        // 3. Direct & 3-layer wrapped allowlisted business error -> literal "BUSINESS_ERROR: <public message>"
         for (String tool : new String[]{"synth_biz_direct", "synth_biz_wrapped_3x"}) {
-            JsonNode res = callTool(12, tool);
-            assertThat(res.path("isError").asBoolean()).isTrue();
-            String text = res.path("content").get(0).path("text").asText();
-            assertThat(text).isEqualTo(HostBApplication.PUBLIC_BUSINESS_ERROR_PREFIX + PUBLIC_BIZ_MESSAGE);
+            CallResponse res = callTool(12, tool);
+            assertThat(res.result().path("isError").asBoolean()).isTrue();
+            assertThat(res.result().path("content").get(0).path("text").asText())
+                .isEqualTo("BUSINESS_ERROR: " + PUBLIC_BIZ_MESSAGE);
+            assertThat(res.rawBody()).doesNotContain("middle-biz-wrapper");
+            assertThat(res.rawBody()).doesNotContain("outer-biz-wrapper");
         }
 
-        // 4. Direct & 3-layer wrapped non-allowlisted internal error -> sanitized TOOL_ERROR, no internal marker leaked
+        // 4. Direct & 3-layer wrapped non-allowlisted internal error -> literal sanitized message, zero marker in full raw envelope
         for (String tool : new String[]{"synth_internal_direct", "synth_internal_wrapped_3x"}) {
-            JsonNode res = callTool(13, tool);
-            assertThat(res.path("isError").asBoolean()).isTrue();
-            String text = res.path("content").get(0).path("text").asText();
-            assertThat(text).isEqualTo(HostBApplication.PUBLIC_INTERNAL_TOOL_ERROR);
-            assertThat(text).doesNotContain(INTERNAL_DB_MARKER);
-            assertThat(text).doesNotContain("outer-");
-            assertThat(text).doesNotContain("mid-");
+            CallResponse res = callTool(13, tool);
+            assertThat(res.result().path("isError").asBoolean()).isTrue();
+            assertThat(res.result().path("content").get(0).path("text").asText())
+                .isEqualTo("TOOL_ERROR: internal execution failure");
+            assertThat(res.rawBody()).doesNotContain(INTERNAL_DB_MARKER);
+            assertThat(res.rawBody()).doesNotContain("outer-");
+            assertThat(res.rawBody()).doesNotContain("mid-");
         }
     }
 }
