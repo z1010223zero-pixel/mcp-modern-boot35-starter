@@ -79,6 +79,21 @@
         </dependency>
     </dependencies>
 
+    <profiles>
+        <!-- Path B2 reproducible conflict probe:
+             mvn -B -Plegacy-mcp-coexistence test
+             Reproduces NoClassDefFoundError: io/modelcontextprotocol/json/jackson/JacksonMcpJsonMapper -->
+        <profile>
+            <id>legacy-mcp-coexistence</id>
+            <dependencies>
+                <dependency>
+                    <groupId>org.springframework.ai</groupId>
+                    <artifactId>spring-ai-starter-mcp-server-webmvc</artifactId>
+                </dependency>
+            </dependencies>
+        </profile>
+    </profiles>
+
     <build>
         <plugins>
             <plugin>

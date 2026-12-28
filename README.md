@@ -14,8 +14,8 @@ This project investigates and (pending M0 Go/No-Go gates) builds a migration-fri
 
 | Milestone | Scope | Status |
 | :--- | :--- | :--- |
-| **M0 Day 1 (`poc/host-a-vanilla`)** | Vanilla Spring Boot `3.5.16` + Java 17 + `mcp-core:2.2.1` + `mcp-json-jackson2:2.2.1` (no Boot BOM overrides); hardened for `DOT-001`/`DOT-002`/`DOT-003` | **Implemented & verified in isolated sandbox (7/7 HTTP tests passed; awaiting Dot re-review)** |
-| **M0 Day 2 (`poc/host-b-spring-ai-11`)** | Spring Boot `3.5.16` + Spring AI `1.1.8` (`@Tool`/`ToolCallback`, `@Transactional`, `@PreAuthorize`) Path B1 bridge + `DOT-004`/`DOT-005` hardening + Path B2 probe | **Path B1 verified (5/5 tests passed; awaiting Dot re-review); Path B2 conflict root cause documented (`NoClassDefFoundError`)** |
+| **M0 Day 1 (`poc/host-a-vanilla`)** | Vanilla Spring Boot `3.5.16` + Java 17 + `mcp-core:2.2.1` + `mcp-json-jackson2:2.2.1` (no Boot BOM overrides); hardened for `DOT-001`/`DOT-002`/`DOT-003` + official `McpClient.sync` interop | **Implemented & verified in isolated sandbox (10/10 tests passed; awaiting Dot re-review)** |
+| **M0 Day 2 (`poc/host-b-spring-ai-11`)** | Spring Boot `3.5.16` + Spring AI `1.1.8` (`@Tool`/`ToolCallback`, `@Transactional`, `@PreAuthorize`) Path B1 bridge + `DOT-004`/`DOT-005` hardening + reproducible Path B2 profile | **Path B1 verified (5/5 tests passed; awaiting Dot re-review); Path B2 conflict reproducible via `-Plegacy-mcp-coexistence`** |
 | **M0 Day 3 (`HostADay3VerificationTest`)** | Explicit shared-key `HmacRequestStateCodec` security boundaries + real Tomcat `10.1.55` graceful shutdown under active in-flight SSE | **Implemented & verified in isolated sandbox (2/2 tests passed); M0 Go/No-Go pending Dot independent review** |
 | **M1 (Starter)** | AutoConfiguration, explicit tool exposure, Spring AI 1.1 bridge | **Blocked on M0 Go gate & Dot review** |
 | **M2 (Conformance & Release)** | Official MCP `2026-07-28` Conformance Suite & Maven Central | **Not started** |
@@ -49,11 +49,16 @@ Run inside an isolated environment with JDK 17 and Maven 3.8+:
 ```bash
 cd poc/host-a-vanilla && mvn -B test
 cd ../host-b-spring-ai-11 && mvn -B test
+# Reproducible Path B2 conflict probe (expected failure: NoClassDefFoundError on JacksonMcpJsonMapper)
+cd ../host-b-spring-ai-11 && mvn -B -Plegacy-mcp-coexistence test
 ```
 
+GitHub Actions CI (`.github/workflows/m0-verify.yml`) runs all three checks plus a Spring Boot `3.5.16` BOM integrity assertion on every push to `main`.
+
 Latest isolated sandbox results:
-- `poc/host-a-vanilla`: `Tests run: 9, Failures: 0, Errors: 0, Skipped: 0` (`HostARealHttpIntegrationTest`: 7/7 including strict JSON integral `id`/`code` assertions + negative type-mismatch checks, live `InputStream` gate-latched incremental SSE streaming, active-before-disconnect + bounded cleanup; `HostADay3VerificationTest`: 2/2 covering shared-key `HmacRequestStateCodec` boundaries and real Tomcat `10.1.55` graceful shutdown under an active SSE stream).
+- `poc/host-a-vanilla`: `Tests run: 10, Failures: 0, Errors: 0, Skipped: 0` (`HostARealHttpIntegrationTest`: 7/7 including strict JSON integral `id`/`code` assertions + negative type-mismatch checks, live `InputStream` gate-latched incremental SSE streaming, active-before-disconnect + bounded cleanup; `HostADay3VerificationTest`: 2/2 covering shared-key `HmacRequestStateCodec` boundaries and real Tomcat `10.1.55` graceful shutdown under an active SSE stream; `HostAModernClientInteropTest`: 1/1 end-to-end interoperability using the official `McpClient.sync` + `HttpClientMcpTransport` client for `discover`, `listTools`, JSON `tools/call`, real-time SSE progress callback, business error `isError=true`, and protocol error).
 - `poc/host-b-spring-ai-11` (Path B1): `Tests run: 5, Failures: 0, Errors: 0, Skipped: 0` (verifies exact structural JSON Schema fidelity against the original Spring AI `1.1.8` `ToolCallback` baseline, fail-fast startup rejection on duplicate tool names across multiple `ToolCallbackProvider`s, `@PreAuthorize` negative & positive enforcement, and `@Transactional` commit & rollback).
+- `poc/host-b-spring-ai-11` (Path B2 `-Plegacy-mcp-coexistence`): Fails Spring context startup as expected with `NoClassDefFoundError: io/modelcontextprotocol/json/jackson/JacksonMcpJsonMapper`.
 
 Known caveats & verified incompatibilities:
 1. **Path B2 incompatibility (Legacy Spring AI 1.1 MCP starter coexistence)**: Keeping `spring-ai-starter-mcp-server-webmvc:1.1.8` on the same classpath as `mcp-core:2.2.1` + `mcp-json-jackson2:2.2.1` fails at Spring context startup with `NoClassDefFoundError: io/modelcontextprotocol/json/jackson/JacksonMcpJsonMapper` (SDK `0.18.x` used package `io.modelcontextprotocol.json.jackson`, whereas SDK `2.2.1` moved the Jackson 2 binding to `io.modelcontextprotocol.json.jackson2`). Therefore, Path B1 (removing `spring-ai-starter-mcp-server-*` while keeping `spring-ai-model` and bridging `@Tool`/`ToolCallback`) is the supported migration route.
