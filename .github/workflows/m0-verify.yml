@@ -28,26 +28,19 @@ jobs:
         working-directory: poc/host-a-vanilla
         run: mvn -B test
 
-      - name: Host A - Verify Spring Boot 3.5.16 BOM integrity
+      - name: Host A - Verify Spring Boot 3.5.16 BOM integrity (strict resolved GAV)
         working-directory: poc/host-a-vanilla
         run: |
+          python3 ../../scripts/verify_bom_versions.py --self-test
           mvn -B dependency:tree -DoutputFile=target/ci-dep-tree.txt
-          grep -q "org.apache.tomcat.embed:tomcat-embed-core:jar:10.1.55" target/ci-dep-tree.txt
-          grep -q "org.springframework:spring-webmvc:jar:6.2.19" target/ci-dep-tree.txt
-          grep -q "org.springframework.security:spring-security-core:jar:6.5.11" target/ci-dep-tree.txt
-          grep -q "io.projectreactor:reactor-core:jar:3.7.19" target/ci-dep-tree.txt
-          grep -q "com.fasterxml.jackson.core:jackson-databind:jar:2.21.4" target/ci-dep-tree.txt
+          python3 ../../scripts/verify_bom_versions.py target/ci-dep-tree.txt
 
       - name: Host B (Path B1) - Run Spring AI 1.1.8 bridge tests & verify Boot 3.5.16 BOM integrity
         working-directory: poc/host-b-spring-ai-11
         run: |
           mvn -B test
           mvn -B dependency:tree -DoutputFile=target/ci-dep-tree.txt
-          grep -q "org.apache.tomcat.embed:tomcat-embed-core:jar:10.1.55" target/ci-dep-tree.txt
-          grep -q "org.springframework:spring-webmvc:jar:6.2.19" target/ci-dep-tree.txt
-          grep -q "org.springframework.security:spring-security-core:jar:6.5.11" target/ci-dep-tree.txt
-          grep -q "io.projectreactor:reactor-core:jar:3.7.19" target/ci-dep-tree.txt
-          grep -q "com.fasterxml.jackson.core:jackson-databind:jar:2.21.4" target/ci-dep-tree.txt
+          python3 ../../scripts/verify_bom_versions.py target/ci-dep-tree.txt
 
       - name: Host B (Path B2) - Verify reproducible legacy MCP coexistence conflict
         working-directory: poc/host-b-spring-ai-11
