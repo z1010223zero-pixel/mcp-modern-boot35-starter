@@ -94,3 +94,12 @@ M0 尚不整体 Go：实际 SDK 客户端互通不等于完整 conformance；其
 - **[#1](https://github.com/z1010223zero-pixel/mcp-modern-boot35-starter/issues/1) · P2 · OPEN**：Host B 工具桥接公开错误语义待稳定；HostBApplication:141–158、HostBRealHttpIntegrationTest:175–186 尚按既有内部文案检查。未观察真实泄露或权限绕过；与此前专项核查同 SHA，无新修复证据，不重复评论。
 
 未发现新的可证实 P0/P1/P2 回归。**M0 不自动 Go**：真实官方 Modern Java SDK 互通已测，不等于完整 conformance；强制停机、复杂 schema、多副本真实 HTTP MRTR/幂等及完整适用 conformance 尚待独立验收，Starter 未构建发布。
+
+## 审核记录 006 · 2026-12-28 18:23（UTC+8）
+
+审核对象：[main@641b6b2](https://github.com/z1010223zero-pixel/mcp-modern-boot35-starter/commit/641b6b27aae8355ca291bf264ddab3a77f7544cd)，完整 SHA `641b6b27aae8355ca291bf264ddab3a77f7544cd`；独立模型 GPT-6.2 Astra Ultra。相对上轮向前 2、落后 0，6 文件，修复 `d5e4ba93a3fb3a7c8b970cff35414bfe5d23af63`，末笔仅 tracker；基础保护及审计链核实。精确 [CI 52269116479/job 161641391543](https://github.com/z1010223zero-pixel/mcp-modern-boot35-starter/actions/runs/52269116479/job/161641391543) 原始日志：Temurin17.0.21+2、Tomcat10.1.55，Host A 12/12（Day3 4、HTTP7、官方SDK1），B1 7/7（原HTTP6、契约新测1），0跳过。B2 是预期依赖冲突负例，不是共存兼容通过。未本地重跑。
+
+- **[#1](https://github.com/z1010223zero-pixel/mcp-modern-boot35-starter/issues/1) · VERIFIED**：HostBApplication:165–179,195–232 已对异常 cause 链按对象身份去环并分类稳定公开文案；HostBErrorContractHttpTest:112–169 真实随机端口 HTTP 测正常及三类直接/包装失败，核对 ID、isError 与公开文案；HostBRealHttpIntegrationTest:146–196 原权限放行/拒绝、事务提交/回滚保持。原 Issue 验收通过，已补评论关闭。可进一步将测试预期文案与实现常量分离、增加完整 envelope 合成标记检查，但未观察真实泄漏或越权，不扩大本轮缺陷。
+- DOT-001 至 DOT-006 保持原 VERIFIED 范围；没有新增可证实 P0/P1/P2 回归。
+
+**仍不自动宣布 M0 整体通过或 Starter 可发布。** 复杂 schema、强制停机、实际多节点 HTTP MRTR/幂等、适用完整 conformance 尚缺独立验收；即使项目调整后续里程碑，也需单独确认相应 Go/No-Go。真实 SDK 互通与完整协议认证不同。
