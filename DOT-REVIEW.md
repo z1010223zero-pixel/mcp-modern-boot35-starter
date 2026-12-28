@@ -209,3 +209,14 @@ M1 独立制品接入及两项原缺陷实质闭合；新增队列 P2 与上述�
 - DOT001–011、#1 原限定范围维持 VERIFIED，#1 closed。DOT012/013 在上述范围闭合，跨 OS 进程部署、实际适用 conformance、执行时权限撤销与业务幂等仍待验，不据此批准 M1 或发布。
 
 本轮只维护独立审计文档。
+
+
+## 审核记录 017 · 2026-12-29 07:26（UTC+8）
+
+审核对象：[main@247788c](https://github.com/z1010223zero-pixel/mcp-modern-boot35-starter/commit/247788cf274813646159fc15e70d45db2f64dc36)，完整 SHA `247788cf274813646159fc15e70d45db2f64dc36`；独立模型 GPT-6.2 Astra Ultra。向前3、落后0，7文件；基础保护与审计链核实。[精确 CI 52407874888/job162112299295](https://github.com/z1010223zero-pixel/mcp-modern-boot35-starter/actions/runs/52407874888/job/162112299295) checkout 一致，JDK17 A14+B1 9+Starter27+独立consumer4=54/54，零失败/跳过，Observation 7/7，BOM验证与制品消费成功。未本地重跑。
+
+- **Micrometer 实际 MCP 路由 · PARTIAL，关键路径新增验证**：ToolObservationCustomizer:55–84 将未启动清理与已开始流体的结束所有权原子分离；ObservationRealHttpTest:1060–1074 真实 /mcp 未知工具请求仅请求观测，:1092–1127 真实 SSE 200/首段、客户端关闭读取、释放门闩后实际工具正常结束，两条观测结束且无遗留；:1129–1145 新请求隔离与父观测关联，:1154–1176 宿主替换仓库仅请求观测。该路径尚未证明服务器在工具门闩未释放时检测到断开、协议取消、实际 SDK 移交后尚未执行流体的取消、任意跨线程注册或业务任务终止。已通过旧 DOT012/013 不重开。独立消费端无 Registry Bean、观测自动配置未激活，不是 Micrometer JAR 缺失证明。
+- **DOT-014 · P2 · OPEN（发布制品配置元数据）**：新增附加资源及独立消费端覆盖全部15个属性名，当前测试仅显式读取 `META-INF/additional-spring-configuration-metadata.json`（ConsumerMinimalClasspathRealHttpTest:243–290），Starter pom:38–83 未见主元数据生成或合并；:292–309 只检查11项默认值。依据 [Spring Boot 3.5 配置元数据说明](https://docs.spring.io/spring-boot/3.5/specification/configuration-metadata/annotation-processor.html)，附加元数据是供构建时合并的输入，不能以此证明标准制品发现。补标准 `META-INF/spring-configuration-metadata.json` 从已安装 Starter JAR 的读取/标准解析，逐项核对15个名称、类型与全部默认值（含 Duration 和无默认值）、重复项，保持 BOM 及最小消费链通过。未观察实际 IDE 失败。
+- DOT001–013、#1 原范围维持 VERIFIED，#1 closed。跨 OS 进程、实际适用 conformance、执行时授权撤销与业务幂等仍待验证；不自动批准 M1/M2 或发布。
+
+本轮仅维护独立审计文档。
