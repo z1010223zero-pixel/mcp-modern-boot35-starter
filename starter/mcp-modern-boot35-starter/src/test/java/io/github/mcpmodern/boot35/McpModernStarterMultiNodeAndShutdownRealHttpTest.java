@@ -38,18 +38,22 @@ import java.util.Base64;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 /**
  * Starter-level end-to-end integration tests over real embedded Tomcat 10.1.55 + JDK HttpClient:
  * 1. Two independent Starter auto-configured nodes sharing mcp.modern.server.state.hmac-secret
- *    perform cross-node stateless MRTR continuation while rejecting cross-principal hijack and tampering.
+ *    perform cross-node stateless MRTR continuation while rejecting unauthenticated, cross-principal
+ *    hijack, and tampered requestState attempts with exact protocol contracts and zero resume side effects.
  * 2. Real Spring Boot container graceful shutdown (server.shutdown=graceful) completes an active
  *    in-flight SSE stream cleanly after Tomcat stops accepting new requests (503/ConnectException barrier)
  *    and terminates McpSyncStreamingGuard cleanly.
@@ -57,12 +61,26 @@ import static org.assertj.core.api.Assertions.assertThat;
 class McpModernStarterMultiNodeAndShutdownRealHttpTest {
 
     private static final String PROTOCOL_VERSION = "2026-07-28";
+    private static final int JSONRPC_INVALID_PARAMS = -32602;
+    private static final int JSONRPC_INTERNAL_ERROR = -32603;
+    private static final String EXPECTED_INVALID_STATE_MESSAGE = "Invalid or expired requestState";
     private static final String SHARED_HMAC_SECRET =
         "starter-multi-node-shared-hmac-secret-0123456789abcdef";
+
+    static final class MrtrInvocationAudit {
+        final AtomicInteger round1Invocations = new AtomicInteger();
+        final AtomicInteger resumeInvocations = new AtomicInteger();
+        final CopyOnWriteArrayList<String> resumedRecords = new CopyOnWriteArrayList<>();
+    }
 
     @Configuration
     @EnableAutoConfiguration
     static class StarterMrtrNodeApp {
+
+        @Bean
+        MrtrInvocationAudit mrtrInvocationAudit() {
+            return new MrtrInvocationAudit();
+        }
 
         @Bean
         SecurityFilterChain securityFilterChain(HttpSecurity http) throws Exception {
@@ -87,6 +105,7 @@ class McpModernStarterMultiNodeAndShutdownRealHttpTest {
         @Bean
         McpSyncTool mrtrConfirmTool(
                 McpJsonMapper jsonMapper,
+                MrtrInvocationAudit audit,
                 @Value("${test.node-id}") String nodeId) {
             return McpSyncTool.of(
                 McpSchema.Tool.builder("mrtr_confirm", jsonMapper, """
@@ -96,6 +115,7 @@ class McpModernStarterMultiNodeAndShutdownRealHttpTest {
                     String principal = String.valueOf(
                         ctx.transportContext().get(McpModernSecurityContextSupport.PRINCIPAL_KEY));
                     if (req.requestState() == null) {
+                        audit.round1Invocations.incrementAndGet();
                         String orderId = String.valueOf(req.arguments().get("orderId"));
                         McpSchema.ElicitFormRequest elicitReq = McpSchema.ElicitFormRequest.builder(
                             "Confirm order " + orderId,
@@ -113,6 +133,8 @@ class McpModernStarterMultiNodeAndShutdownRealHttpTest {
                         );
                     }
 
+                    audit.resumeInvocations.incrementAndGet();
+                    audit.resumedRecords.add(principal + ":" + req.requestState());
                     McpSchema.ElicitResult elicit = InputResponses.get(
                         req.inputResponses(), "confirm", McpSchema.ElicitResult.class, jsonMapper);
                     Object approved = elicit != null && elicit.content() != null
@@ -131,6 +153,18 @@ class McpModernStarterMultiNodeAndShutdownRealHttpTest {
                             .isError(false)
                             .build()
                     );
+                }
+            );
+        }
+
+        @Bean
+        McpSyncTool controlledErrorTool(McpJsonMapper jsonMapper) {
+            return McpSyncTool.of(
+                McpSchema.Tool.builder("controlled_internal_error", jsonMapper, "{\"type\":\"object\",\"properties\":{}}")
+                    .description("Controlled failure tool for distinguishing generic server errors from requestState rejection")
+                    .build(),
+                (ctx, req) -> {
+                    throw new IllegalStateException("controlled-internal-boom");
                 }
             );
         }
@@ -209,6 +243,31 @@ class McpModernStarterMultiNodeAndShutdownRealHttpTest {
         return http.send(builder.build(), HttpResponse.BodyHandlers.ofString());
     }
 
+    /**
+     * Exact protocol rejection contract for invalid/hijacked/tampered requestState in MCP Modern
+     * (McpServer.open(...) == null -> JSON-RPC 2.0 error -32602 "Invalid or expired requestState"
+     * mapped by HttpServletMcpTransport to HTTP 400 application/json, correlated to the exact
+     * integer request id, with no result field).
+     */
+    private static void assertInvalidRequestStateRejection(
+            ObjectMapper om, int statusCode, String contentType, String body, int expectedId) throws Exception {
+        assertThat(statusCode)
+            .as("Invalid requestState must return HTTP 400 (mapped from JSON-RPC -32602), not generic 5xx/other status")
+            .isEqualTo(400);
+        assertThat(contentType)
+            .as("Rejection response must carry application/json content type")
+            .contains("application/json");
+        JsonNode root = om.readTree(body);
+        assertThat(root.path("jsonrpc").asText()).isEqualTo("2.0");
+        assertThat(root.path("id").isIntegralNumber()).isTrue();
+        assertThat(root.path("id").asInt()).isEqualTo(expectedId);
+        assertThat(root.has("result")).isFalse();
+        assertThat(root.has("error")).isTrue();
+        assertThat(root.path("error").path("code").isIntegralNumber()).isTrue();
+        assertThat(root.path("error").path("code").asInt()).isEqualTo(JSONRPC_INVALID_PARAMS);
+        assertThat(root.path("error").path("message").asText()).isEqualTo(EXPECTED_INVALID_STATE_MESSAGE);
+    }
+
     @Test
     void twoStarterNodesContinueMrtrStatelesslyAndRejectHijackAndTampering() throws Exception {
         ConfigurableApplicationContext node1 = startMrtrNode("starter-node-1");
@@ -218,6 +277,8 @@ class McpModernStarterMultiNodeAndShutdownRealHttpTest {
             int port2 = ((ServletWebServerApplicationContext) node2).getWebServer().getPort();
             assertThat(port1).isNotEqualTo(port2);
 
+            MrtrInvocationAudit audit1 = node1.getBean(MrtrInvocationAudit.class);
+            MrtrInvocationAudit audit2 = node2.getBean(MrtrInvocationAudit.class);
             ObjectMapper om = node1.getBean(ObjectMapper.class);
             HttpClient http = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(5)).build();
 
@@ -227,7 +288,9 @@ class McpModernStarterMultiNodeAndShutdownRealHttpTest {
                 """.formatted(PROTOCOL_VERSION);
             HttpResponse<String> r1Resp = postMcp(http, port1, "alice:secret", "tools/call", "mrtr_confirm", round1Req);
             assertThat(r1Resp.statusCode()).isEqualTo(200);
+            assertThat(r1Resp.headers().firstValue("Content-Type").orElse("")).contains("application/json");
             JsonNode r1Root = om.readTree(r1Resp.body());
+            assertThat(r1Root.path("jsonrpc").asText()).isEqualTo("2.0");
             assertThat(r1Root.has("error")).isFalse();
             assertThat(r1Root.path("id").isIntegralNumber()).isTrue();
             assertThat(r1Root.path("id").asInt()).isEqualTo(10);
@@ -235,40 +298,88 @@ class McpModernStarterMultiNodeAndShutdownRealHttpTest {
             String sealedState = r1Root.path("result").path("requestState").asText();
             assertThat(sealedState).isNotBlank();
             assertThat(sealedState).doesNotContain("order=ORD-7701;origin=starter-node-1");
+            assertThat(audit1.round1Invocations.get()).isEqualTo(1);
+            assertThat(audit1.resumeInvocations.get()).isZero();
+            assertThat(audit2.round1Invocations.get()).isZero();
+            assertThat(audit2.resumeInvocations.get()).isZero();
 
-            // 2. Cross-principal hijack on Node 2 as bob -> must be rejected (no resumption)
             String resumeTemplate = """
                 {"jsonrpc":"2.0","id":%d,"method":"tools/call","params":{"name":"mrtr_confirm","arguments":{"orderId":"ORD-7701"},"requestState":"%s","inputResponses":{"confirm":{"action":"accept","content":{"approved":true}}},"_meta":{"io.modelcontextprotocol/protocolVersion":"%s","io.modelcontextprotocol/clientCapabilities":{"elicitation":{"form":{}}}}}}
                 """;
+
+            // 2a. Unauthenticated resume attempt on Node 2 -> HTTP 401 by host Spring Security, zero tool invocation
+            HttpResponse<String> unauthResp = postMcp(
+                http, port2, null, "tools/call", "mrtr_confirm",
+                resumeTemplate.formatted(9, sealedState, PROTOCOL_VERSION));
+            assertThat(unauthResp.statusCode()).isEqualTo(401);
+            assertThat(audit2.round1Invocations.get()).isZero();
+            assertThat(audit2.resumeInvocations.get()).isZero();
+            assertThat(audit2.resumedRecords).isEmpty();
+
+            // 2b. Cross-principal hijack on Node 2 as bob -> exact HTTP 400 / -32602 rejection correlated to id=11 & zero side effects
             HttpResponse<String> hijackResp = postMcp(
                 http, port2, "bob:secret", "tools/call", "mrtr_confirm",
                 resumeTemplate.formatted(11, sealedState, PROTOCOL_VERSION));
+            assertInvalidRequestStateRejection(
+                om,
+                hijackResp.statusCode(),
+                hijackResp.headers().firstValue("Content-Type").orElse(""),
+                hijackResp.body(),
+                11);
             assertThat(hijackResp.body()).doesNotContain("resumedBy=starter-node-2");
-            if (hijackResp.statusCode() == 200) {
-                JsonNode hijackRoot = om.readTree(hijackResp.body());
-                assertThat(hijackRoot.has("error")).isTrue();
-                assertThat(hijackRoot.path("error").path("code").isIntegralNumber()).isTrue();
-            }
+            assertThat(audit2.round1Invocations.get()).isZero();
+            assertThat(audit2.resumeInvocations.get()).isZero();
+            assertThat(audit2.resumedRecords).isEmpty();
 
-            // 3. Tampered requestState on Node 2 as alice -> must be rejected
+            // 3. Tampered requestState on Node 2 as alice -> exact HTTP 400 / -32602 rejection correlated to id=12 & zero side effects
             String tamperedState = sealedState.substring(0, sealedState.length() - 2)
                 + (sealedState.endsWith("AA") ? "BB" : "AA");
             HttpResponse<String> tamperResp = postMcp(
                 http, port2, "alice:secret", "tools/call", "mrtr_confirm",
                 resumeTemplate.formatted(12, tamperedState, PROTOCOL_VERSION));
+            assertInvalidRequestStateRejection(
+                om,
+                tamperResp.statusCode(),
+                tamperResp.headers().firstValue("Content-Type").orElse(""),
+                tamperResp.body(),
+                12);
             assertThat(tamperResp.body()).doesNotContain("resumedBy=starter-node-2");
-            if (tamperResp.statusCode() == 200) {
-                JsonNode tamperRoot = om.readTree(tamperResp.body());
-                assertThat(tamperRoot.has("error")).isTrue();
-                assertThat(tamperRoot.path("error").path("code").isIntegralNumber()).isTrue();
-            }
+            assertThat(audit2.round1Invocations.get()).isZero();
+            assertThat(audit2.resumeInvocations.get()).isZero();
+            assertThat(audit2.resumedRecords).isEmpty();
 
-            // 4. Legitimate Round 2 on Node 2 as alice -> resumes cleanly across nodes
+            // 4. Controlled live server-error comparison on Node 2 (id=14): a real unhandled tool exception
+            //    returns HTTP 200 + JSON-RPC -32603 ("Internal error"), NOT HTTP 400 + -32602
+            //    ("Invalid or expired requestState"), and our rejection contract MUST fail on it.
+            String controlledErrReq = """
+                {"jsonrpc":"2.0","id":14,"method":"tools/call","params":{"name":"controlled_internal_error","arguments":{},"_meta":{"io.modelcontextprotocol/protocolVersion":"%s","io.modelcontextprotocol/clientCapabilities":{}}}}
+                """.formatted(PROTOCOL_VERSION);
+            HttpResponse<String> errResp = postMcp(
+                http, port2, "alice:secret", "tools/call", "controlled_internal_error", controlledErrReq);
+            assertThat(errResp.statusCode()).isEqualTo(200);
+            JsonNode errRoot = om.readTree(errResp.body());
+            assertThat(errRoot.path("id").isIntegralNumber()).isTrue();
+            assertThat(errRoot.path("id").asInt()).isEqualTo(14);
+            assertThat(errRoot.path("error").path("code").isIntegralNumber()).isTrue();
+            assertThat(errRoot.path("error").path("code").asInt()).isEqualTo(JSONRPC_INTERNAL_ERROR);
+            assertThat(errRoot.path("error").path("message").asText()).isEqualTo("Internal error");
+            assertThatThrownBy(() -> assertInvalidRequestStateRejection(
+                om,
+                errResp.statusCode(),
+                errResp.headers().firstValue("Content-Type").orElse(""),
+                errResp.body(),
+                14))
+                .isInstanceOf(AssertionError.class);
+            assertThat(audit2.resumeInvocations.get()).isZero();
+
+            // 5. Legitimate Round 2 on Node 2 as alice -> resumes cleanly across nodes with exactly 1 resume invocation
             HttpResponse<String> r2Resp = postMcp(
                 http, port2, "alice:secret", "tools/call", "mrtr_confirm",
                 resumeTemplate.formatted(13, sealedState, PROTOCOL_VERSION));
             assertThat(r2Resp.statusCode()).isEqualTo(200);
+            assertThat(r2Resp.headers().firstValue("Content-Type").orElse("")).contains("application/json");
             JsonNode r2Root = om.readTree(r2Resp.body());
+            assertThat(r2Root.path("jsonrpc").asText()).isEqualTo("2.0");
             assertThat(r2Root.has("error")).isFalse();
             assertThat(r2Root.path("id").isIntegralNumber()).isTrue();
             assertThat(r2Root.path("id").asInt()).isEqualTo(13);
@@ -276,10 +387,50 @@ class McpModernStarterMultiNodeAndShutdownRealHttpTest {
             String text = r2Root.path("result").path("content").get(0).path("text").asText();
             assertThat(text).isEqualTo(
                 "resumedBy=starter-node-2,principal=alice,state=order=ORD-7701;origin=starter-node-1,action=ACCEPT,approved=true");
+            assertThat(audit2.round1Invocations.get()).isZero();
+            assertThat(audit2.resumeInvocations.get()).isEqualTo(1);
+            assertThat(audit2.resumedRecords).containsExactly("alice:order=ORD-7701;origin=starter-node-1");
+            assertThat(audit1.round1Invocations.get()).isEqualTo(1);
+            assertThat(audit1.resumeInvocations.get()).isZero();
         } finally {
             node1.close();
             node2.close();
         }
+    }
+
+    @Test
+    void invalidRequestStateRejectionContractRejectsServerErrorsAndMismatchedIds() {
+        ObjectMapper om = new ObjectMapper();
+
+        // Generic HTTP 500 must fail the security-rejection contract
+        assertThatThrownBy(() -> assertInvalidRequestStateRejection(
+            om, 500, "application/json",
+            "{\"jsonrpc\":\"2.0\",\"id\":11,\"error\":{\"code\":-32603,\"message\":\"Internal error\"}}", 11))
+            .isInstanceOf(AssertionError.class);
+
+        // Wrong HTTP status (200) must fail even with -32602 body
+        assertThatThrownBy(() -> assertInvalidRequestStateRejection(
+            om, 200, "application/json",
+            "{\"jsonrpc\":\"2.0\",\"id\":11,\"error\":{\"code\":-32602,\"message\":\"Invalid or expired requestState\"}}", 11))
+            .isInstanceOf(AssertionError.class);
+
+        // HTTP 400 with JSON-RPC -32603 Internal error must fail
+        assertThatThrownBy(() -> assertInvalidRequestStateRejection(
+            om, 400, "application/json",
+            "{\"jsonrpc\":\"2.0\",\"id\":11,\"error\":{\"code\":-32603,\"message\":\"Internal error\"}}", 11))
+            .isInstanceOf(AssertionError.class);
+
+        // Mismatched correlation id must fail
+        assertThatThrownBy(() -> assertInvalidRequestStateRejection(
+            om, 400, "application/json",
+            "{\"jsonrpc\":\"2.0\",\"id\":99,\"error\":{\"code\":-32602,\"message\":\"Invalid or expired requestState\"}}", 11))
+            .isInstanceOf(AssertionError.class);
+
+        // Unrelated -32602 message must fail
+        assertThatThrownBy(() -> assertInvalidRequestStateRejection(
+            om, 400, "application/json",
+            "{\"jsonrpc\":\"2.0\",\"id\":11,\"error\":{\"code\":-32602,\"message\":\"Missing required parameter\"}}", 11))
+            .isInstanceOf(AssertionError.class);
     }
 
     @Test
