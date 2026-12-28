@@ -96,9 +96,17 @@ public class HostBApplication {
     /**
      * Minimal Path B1 bridge: adapts Spring AI 1.1.x ToolCallbacks to MCP 2026-07-28 McpSyncTool,
      * preserving inputSchema, AOP proxies (@Transactional / @PreAuthorize), and SecurityContext propagation.
+     * Fails fast at startup on duplicate tool names across providers (DOT-005).
      */
     @Bean
     McpSyncToolRepository bridgedToolRepository(
+            List<ToolCallbackProvider> providers,
+            McpJsonMapper jsonMapper,
+            ObjectMapper objectMapper) {
+        return buildBridgedToolRepository(providers, jsonMapper, objectMapper);
+    }
+
+    static McpSyncToolRepository buildBridgedToolRepository(
             List<ToolCallbackProvider> providers,
             McpJsonMapper jsonMapper,
             ObjectMapper objectMapper) {
@@ -106,6 +114,10 @@ public class HostBApplication {
         for (ToolCallbackProvider provider : providers) {
             for (ToolCallback callback : provider.getToolCallbacks()) {
                 var def = callback.getToolDefinition();
+                if (tools.containsKey(def.name())) {
+                    throw new IllegalStateException(
+                        "Duplicate MCP tool name detected across ToolCallbackProviders: '" + def.name() + "'");
+                }
                 McpSchema.Tool mcpDef = McpSchema.Tool.builder(def.name(), jsonMapper, def.inputSchema())
                     .description(def.description())
                     .build();

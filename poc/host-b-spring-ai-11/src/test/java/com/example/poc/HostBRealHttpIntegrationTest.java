@@ -2,8 +2,13 @@ package com.example.poc;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import io.modelcontextprotocol.json.McpJsonMapper;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.springframework.ai.tool.ToolCallback;
+import org.springframework.ai.tool.ToolCallbackProvider;
+import org.springframework.ai.tool.definition.DefaultToolDefinition;
+import org.springframework.ai.tool.definition.ToolDefinition;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.server.LocalServerPort;
@@ -17,9 +22,11 @@ import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.Base64;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 class HostBRealHttpIntegrationTest {
@@ -33,6 +40,12 @@ class HostBRealHttpIntegrationTest {
 
     @Autowired
     ObjectMapper objectMapper;
+
+    @Autowired
+    McpJsonMapper mcpJsonMapper;
+
+    @Autowired
+    List<ToolCallbackProvider> toolCallbackProviders;
 
     @Autowired
     JdbcTemplate jdbcTemplate;
@@ -69,22 +82,46 @@ class HostBRealHttpIntegrationTest {
     }
 
     @Test
-    void test1_toolsListPreservesSpringAi11Schema() throws Exception {
+    void test1_toolsListPreservesExactSpringAi11SchemaAndExposedSet() throws Exception {
+        // DOT-004 & DOT-005: compare full structural JSON Schema + description against original Spring AI 1.1 ToolCallback baseline
+        Map<String, ToolDefinition> expectedBaseline = new HashMap<>();
+        for (ToolCallbackProvider provider : toolCallbackProviders) {
+            for (ToolCallback cb : provider.getToolCallbacks()) {
+                expectedBaseline.put(cb.getToolDefinition().name(), cb.getToolDefinition());
+            }
+        }
+        assertThat(expectedBaseline.keySet()).containsExactlyInAnyOrder("lookupOrder", "createOrder");
+
         String req = "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/list\",\"params\":{" + META + "}}";
         HttpResponse<String> resp = postMcp("tools/list", null, req, "alice", "secret");
         assertThat(resp.statusCode()).isEqualTo(200);
 
         JsonNode root = objectMapper.readTree(resp.body());
-        assertThat(root.path("id").asInt()).isEqualTo(1);
+        assertThat(root.get("id").isIntegralNumber()).isTrue();
+        assertThat(root.get("id").intValue()).isEqualTo(1);
         assertThat(root.has("error")).isFalse();
 
-        Map<String, JsonNode> toolsByName = new HashMap<>();
-        root.path("result").path("tools").forEach(t -> toolsByName.put(t.path("name").asText(), t));
+        Map<String, JsonNode> exposedTools = new HashMap<>();
+        root.path("result").path("tools").forEach(t -> exposedTools.put(t.path("name").asText(), t));
 
-        assertThat(toolsByName).containsKeys("lookupOrder", "createOrder");
-        assertThat(toolsByName.get("lookupOrder").path("inputSchema").path("properties").has("orderId")).isTrue();
-        assertThat(toolsByName.get("createOrder").path("inputSchema").path("properties").has("orderId")).isTrue();
-        assertThat(toolsByName.get("createOrder").path("inputSchema").path("properties").has("failAfterInsert")).isTrue();
+        // Exact exposed set matches baseline (no silent drop or extra tool)
+        assertThat(exposedTools.keySet()).containsExactlyInAnyOrderElementsOf(expectedBaseline.keySet());
+
+        for (Map.Entry<String, ToolDefinition> entry : expectedBaseline.entrySet()) {
+            String name = entry.getKey();
+            ToolDefinition baseline = entry.getValue();
+            JsonNode exposed = exposedTools.get(name);
+
+            assertThat(exposed.path("description").asText()).isEqualTo(baseline.description());
+
+            // Structural JSON equality for inputSchema (types, required, properties, descriptions, additionalProperties)
+            JsonNode expectedSchema = objectMapper.readTree(baseline.inputSchema());
+            JsonNode actualSchema = exposed.get("inputSchema");
+            assertThat(actualSchema).isNotNull();
+            assertThat(actualSchema.path("type")).isEqualTo(expectedSchema.path("type"));
+            assertThat(actualSchema.path("properties")).isEqualTo(expectedSchema.path("properties"));
+            assertThat(actualSchema.path("required")).isEqualTo(expectedSchema.path("required"));
+        }
     }
 
     @Test
@@ -95,7 +132,8 @@ class HostBRealHttpIntegrationTest {
         HttpResponse<String> bobResp = postMcp("tools/call", "lookupOrder", call, "bob", "secret");
         assertThat(bobResp.statusCode()).isEqualTo(200);
         JsonNode bobRoot = objectMapper.readTree(bobResp.body());
-        assertThat(bobRoot.path("id").asInt()).isEqualTo(2);
+        assertThat(bobRoot.get("id").isIntegralNumber()).isTrue();
+        assertThat(bobRoot.get("id").intValue()).isEqualTo(2);
         assertThat(bobRoot.has("error")).isFalse();
         assertThat(bobRoot.path("result").path("isError").asBoolean()).isTrue();
         assertThat(bobRoot.path("result").path("content").get(0).path("text").asText()).contains("ACCESS_DENIED");
@@ -105,7 +143,8 @@ class HostBRealHttpIntegrationTest {
         HttpResponse<String> aliceResp = postMcp("tools/call", "lookupOrder", callAlice, "alice", "secret");
         assertThat(aliceResp.statusCode()).isEqualTo(200);
         JsonNode aliceRoot = objectMapper.readTree(aliceResp.body());
-        assertThat(aliceRoot.path("id").asInt()).isEqualTo(3);
+        assertThat(aliceRoot.get("id").isIntegralNumber()).isTrue();
+        assertThat(aliceRoot.get("id").intValue()).isEqualTo(3);
         assertThat(aliceRoot.path("result").path("isError").asBoolean()).isFalse();
         assertThat(aliceRoot.path("result").path("content").get(0).path("text").asText())
             .contains("caller=alice,orderId=ORD-100,exists=false");
@@ -118,7 +157,8 @@ class HostBRealHttpIntegrationTest {
         HttpResponse<String> failResp = postMcp("tools/call", "createOrder", failCall, "alice", "secret");
         assertThat(failResp.statusCode()).isEqualTo(200);
         JsonNode failRoot = objectMapper.readTree(failResp.body());
-        assertThat(failRoot.path("id").asInt()).isEqualTo(4);
+        assertThat(failRoot.get("id").isIntegralNumber()).isTrue();
+        assertThat(failRoot.get("id").intValue()).isEqualTo(4);
         assertThat(failRoot.path("result").path("isError").asBoolean()).isTrue();
         assertThat(failRoot.path("result").path("content").get(0).path("text").asText())
             .contains("Simulated downstream failure");
@@ -132,7 +172,8 @@ class HostBRealHttpIntegrationTest {
         HttpResponse<String> okResp = postMcp("tools/call", "createOrder", okCall, "alice", "secret");
         assertThat(okResp.statusCode()).isEqualTo(200);
         JsonNode okRoot = objectMapper.readTree(okResp.body());
-        assertThat(okRoot.path("id").asInt()).isEqualTo(5);
+        assertThat(okRoot.get("id").isIntegralNumber()).isTrue();
+        assertThat(okRoot.get("id").intValue()).isEqualTo(5);
         assertThat(okRoot.path("result").path("isError").asBoolean()).isFalse();
         assertThat(okRoot.path("result").path("content").get(0).path("text").asText())
             .contains("created:ORD-COMMIT");
@@ -147,5 +188,38 @@ class HostBRealHttpIntegrationTest {
         String req = "{\"jsonrpc\":\"2.0\",\"id\":6,\"method\":\"tools/list\",\"params\":{" + META + "}}";
         HttpResponse<String> resp = postMcp("tools/list", null, req, null, null);
         assertThat(resp.statusCode()).isEqualTo(401);
+    }
+
+    @Test
+    void test5_duplicateToolNameAcrossProvidersFailsFastAtStartup() {
+        // DOT-005 regression: two ToolCallbackProviders exposing the same tool name must fail fast
+        ToolCallback stubA = stubTool("dupTool", "Provider A");
+        ToolCallback stubB = stubTool("dupTool", "Provider B");
+        ToolCallbackProvider p1 = () -> new ToolCallback[]{stubA};
+        ToolCallbackProvider p2 = () -> new ToolCallback[]{stubB};
+
+        assertThatThrownBy(() -> HostBApplication.buildBridgedToolRepository(List.of(p1, p2), mcpJsonMapper, objectMapper))
+            .isInstanceOf(IllegalStateException.class)
+            .hasMessageContaining("Duplicate MCP tool name")
+            .hasMessageContaining("dupTool");
+    }
+
+    private static ToolCallback stubTool(String name, String desc) {
+        ToolDefinition def = DefaultToolDefinition.builder()
+            .name(name)
+            .description(desc)
+            .inputSchema("{\"type\":\"object\",\"properties\":{}}")
+            .build();
+        return new ToolCallback() {
+            @Override
+            public ToolDefinition getToolDefinition() {
+                return def;
+            }
+
+            @Override
+            public String call(String toolInput) {
+                return desc;
+            }
+        };
     }
 }

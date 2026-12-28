@@ -27,6 +27,7 @@ import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 class HostARealHttpIntegrationTest {
@@ -77,19 +78,32 @@ class HostARealHttpIntegrationTest {
         return http.send(buildMcpRequest(method, primitiveName, body, auth, origin), HttpResponse.BodyHandlers.ofString());
     }
 
+    private void assertStrictIntNode(JsonNode node, int expected) {
+        assertThat(node).isNotNull();
+        assertThat(node.isIntegralNumber()).isTrue();
+        assertThat(node.intValue()).isEqualTo(expected);
+        assertThat(node).isEqualTo(objectMapper.getNodeFactory().numberNode(expected));
+    }
+
     private void assertJsonRpcSuccessEnvelope(JsonNode root, int expectedId) {
-        assertThat(root.path("jsonrpc").asText()).isEqualTo("2.0");
-        assertThat(root.path("id").asInt()).isEqualTo(expectedId);
+        JsonNode versionNode = root.get("jsonrpc");
+        assertThat(versionNode).isNotNull();
+        assertThat(versionNode.isTextual()).isTrue();
+        assertThat(versionNode.textValue()).isEqualTo("2.0");
+        assertStrictIntNode(root.get("id"), expectedId);
         assertThat(root.has("result")).isTrue();
         assertThat(root.has("error")).isFalse();
     }
 
     private void assertJsonRpcErrorEnvelope(JsonNode root, int expectedId, int expectedCode) {
-        assertThat(root.path("jsonrpc").asText()).isEqualTo("2.0");
-        assertThat(root.path("id").asInt()).isEqualTo(expectedId);
+        JsonNode versionNode = root.get("jsonrpc");
+        assertThat(versionNode).isNotNull();
+        assertThat(versionNode.isTextual()).isTrue();
+        assertThat(versionNode.textValue()).isEqualTo("2.0");
+        assertStrictIntNode(root.get("id"), expectedId);
         assertThat(root.has("error")).isTrue();
         assertThat(root.has("result")).isFalse();
-        assertThat(root.path("error").path("code").asInt()).isEqualTo(expectedCode);
+        assertStrictIntNode(root.get("error").get("code"), expectedCode);
     }
 
     private record SseFrame(String event, String data) {}
@@ -121,6 +135,24 @@ class HostARealHttpIntegrationTest {
     }
 
     @Test
+    void test0_strictEnvelopeAssertionsRejectTypeMismatches() throws Exception {
+        // DOT-001 negative self-check: string-encoded id or error.code must be rejected (no asInt() coercion)
+        JsonNode stringIdSuccess = objectMapper.readTree("{\"jsonrpc\":\"2.0\",\"id\":\"3\",\"result\":{}}");
+        assertThatThrownBy(() -> assertJsonRpcSuccessEnvelope(stringIdSuccess, 3))
+            .isInstanceOf(AssertionError.class);
+
+        JsonNode stringCodeError = objectMapper.readTree("{\"jsonrpc\":\"2.0\",\"id\":7,\"error\":{\"code\":\"-32602\",\"message\":\"bad\"}}");
+        assertThatThrownBy(() -> assertJsonRpcErrorEnvelope(stringCodeError, 7, -32602))
+            .isInstanceOf(AssertionError.class);
+
+        JsonNode bothResultAndError = objectMapper.readTree("{\"jsonrpc\":\"2.0\",\"id\":7,\"result\":{},\"error\":{\"code\":-32602}}");
+        assertThatThrownBy(() -> assertJsonRpcSuccessEnvelope(bothResultAndError, 7))
+            .isInstanceOf(AssertionError.class);
+        assertThatThrownBy(() -> assertJsonRpcErrorEnvelope(bothResultAndError, 7, -32602))
+            .isInstanceOf(AssertionError.class);
+    }
+
+    @Test
     void test1_securityBlocksUnauthenticated() throws Exception {
         String req = "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"server/discover\",\"params\":{" + META + "}}";
         HttpResponse<String> resp = postMcp("server/discover", null, req, false, null);
@@ -136,7 +168,7 @@ class HostARealHttpIntegrationTest {
 
     @Test
     void test3_serverDiscoverAndWhoamiJsonStrictProtocolAssertions() throws Exception {
-        // DOT-001: parse JSON, assert supportedVersions contains 2026-07-28, id match, result/error exclusivity
+        // DOT-001: parse JSON, assert supportedVersions contains 2026-07-28, strict JSON id type/value, result/error exclusivity
         String discover = "{\"jsonrpc\":\"2.0\",\"id\":3,\"method\":\"server/discover\",\"params\":{" + META + "}}";
         HttpResponse<String> dResp = postMcp("server/discover", null, discover, true, "https://trusted.internal");
         assertThat(dResp.statusCode()).isEqualTo(200);
@@ -156,7 +188,8 @@ class HostARealHttpIntegrationTest {
 
         JsonNode cRoot = objectMapper.readTree(cResp.body());
         assertJsonRpcSuccessEnvelope(cRoot, 4);
-        assertThat(cRoot.path("result").path("isError").asBoolean()).isFalse();
+        assertThat(cRoot.path("result").path("isError").isBoolean()).isTrue();
+        assertThat(cRoot.path("result").path("isError").booleanValue()).isFalse();
         assertThat(cRoot.path("result").path("content").get(0).path("text").asText())
             .isEqualTo("user=alice,echo=boot35");
     }
@@ -164,8 +197,6 @@ class HostARealHttpIntegrationTest {
     @Test
     void test4_realTimeIncrementalSseStreamingProvenWithGateLatch() throws Exception {
         // DOT-002: prove first SSE progress frame arrives BEFORE server task is permitted to finish.
-        // A buffered implementation would deadlock/timeout here because allowFinish is only triggered
-        // AFTER the client reads and validates frame #1 from the live InputStream.
         String taskId = "sse-" + UUID.randomUUID();
         String progressToken = "tok-" + taskId;
         gates.registerTask(taskId);
@@ -184,7 +215,6 @@ class HostARealHttpIntegrationTest {
             assertThat(resp.headers().firstValue("Content-Type").orElse("")).contains("text/event-stream");
 
             try (BufferedReader reader = new BufferedReader(new InputStreamReader(resp.body(), StandardCharsets.UTF_8))) {
-                // 1. Read frame 1 with strict deadline WHILE server is still blocked on allowFinish latch
                 Future<SseFrame> f1Future = readerExec.submit(() -> readNextSseFrame(reader));
                 SseFrame frame1 = f1Future.get(2, TimeUnit.SECONDS);
                 assertThat(frame1).isNotNull();
@@ -198,10 +228,8 @@ class HostARealHttpIntegrationTest {
                 assertThat(p1.path("params").path("total").asDouble()).isEqualTo(2.0);
                 assertThat(p1.path("params").path("message").asText()).isEqualTo("step-1:" + taskId);
 
-                // Verify server task has NOT completed yet (proves real-time streaming, not post-completion dump)
                 assertThat(gates.awaitCompleted(taskId, 50)).isFalse();
 
-                // 2. Release gate so server emits step-2 and final JSON-RPC result
                 gates.allowFinish(taskId);
 
                 SseFrame frame2 = readerExec.submit(() -> readNextSseFrame(reader)).get(2, TimeUnit.SECONDS);
@@ -216,7 +244,7 @@ class HostARealHttpIntegrationTest {
                 assertThat(finalFrame).isNotNull();
                 JsonNode finalNode = objectMapper.readTree(finalFrame.data());
                 assertJsonRpcSuccessEnvelope(finalNode, 5);
-                assertThat(finalNode.path("result").path("isError").asBoolean()).isFalse();
+                assertThat(finalNode.path("result").path("isError").booleanValue()).isFalse();
                 assertThat(finalNode.path("result").path("content").get(0).path("text").asText())
                     .isEqualTo("done:" + taskId);
             }
@@ -235,11 +263,12 @@ class HostARealHttpIntegrationTest {
         assertThat(bResp.statusCode()).isEqualTo(200);
         JsonNode bRoot = objectMapper.readTree(bResp.body());
         assertJsonRpcSuccessEnvelope(bRoot, 6);
-        assertThat(bRoot.path("result").path("isError").asBoolean()).isTrue();
+        assertThat(bRoot.path("result").path("isError").isBoolean()).isTrue();
+        assertThat(bRoot.path("result").path("isError").booleanValue()).isTrue();
         assertThat(bRoot.path("result").path("content").get(0).path("text").asText())
             .contains("INSUFFICIENT_BALANCE");
 
-        // Unknown tool returns JSON-RPC protocol error with exact code -32602 and matching id
+        // Unknown tool returns JSON-RPC protocol error with strict integral code -32602 and matching integral id
         String protoErr = "{\"jsonrpc\":\"2.0\",\"id\":7,\"method\":\"tools/call\",\"params\":{\"name\":\"non_existent_tool\",\"arguments\":{}," + META + "}}";
         HttpResponse<String> pResp = postMcp("tools/call", "non_existent_tool", protoErr, true, null);
         assertThat(pResp.statusCode()).isEqualTo(400);
@@ -250,24 +279,40 @@ class HostARealHttpIntegrationTest {
 
     @Test
     void test6_clientDisconnectPreservesServerAvailabilityAndBoundedTaskCleanup() throws Exception {
-        // DOT-003: separate client disconnect + subsequent availability + bounded server task completion/cleanup.
-        // Does NOT claim automatic thread interruption on disconnect; verifies bounded completion via server latch.
+        // DOT-003: bounded frame read with exact progress/token check, prove server task is STILL ACTIVE
+        // before client disconnects, verify immediate subsequent availability, and verify bounded completion.
+        // Does NOT claim automatic thread interruption on disconnect.
         String taskId = "cancel-" + UUID.randomUUID();
+        String progressToken = "tok-" + taskId;
         gates.registerTask(taskId);
+        ExecutorService readerExec = Executors.newSingleThreadExecutor();
         try {
             String slow = """
-                {"jsonrpc":"2.0","id":8,"method":"tools/call","params":{"name":"stream_gated","arguments":{"taskId":"%s","maxWaitMs":400},"_meta":{"io.modelcontextprotocol/protocolVersion":"%s","io.modelcontextprotocol/clientCapabilities":{},"progressToken":"tok-%s"}}}
-                """.formatted(taskId, PROTOCOL_VERSION, taskId);
+                {"jsonrpc":"2.0","id":8,"method":"tools/call","params":{"name":"stream_gated","arguments":{"taskId":"%s","maxWaitMs":400},"_meta":{"io.modelcontextprotocol/protocolVersion":"%s","io.modelcontextprotocol/clientCapabilities":{},"progressToken":"%s"}}}
+                """.formatted(taskId, PROTOCOL_VERSION, progressToken);
 
             CompletableFuture<HttpResponse<InputStream>> fut = http.sendAsync(
                 buildMcpRequest("tools/call", "stream_gated", slow, true, null),
                 HttpResponse.BodyHandlers.ofInputStream()
             );
             HttpResponse<InputStream> resp = fut.get(2, TimeUnit.SECONDS);
-            // Close client stream immediately after first line arrives to simulate abrupt client disconnect
+            assertThat(resp.statusCode()).isEqualTo(200);
+            assertThat(resp.headers().firstValue("Content-Type").orElse("")).contains("text/event-stream");
+
+            // Read first frame with strict 2s deadline, validate progress/token, verify task still active, then close stream
             try (BufferedReader reader = new BufferedReader(new InputStreamReader(resp.body(), StandardCharsets.UTF_8))) {
-                SseFrame first = readNextSseFrame(reader);
+                SseFrame first = readerExec.submit(() -> readNextSseFrame(reader)).get(2, TimeUnit.SECONDS);
                 assertThat(first).isNotNull();
+                assertThat(first.event()).isEqualTo("message");
+
+                JsonNode p1 = objectMapper.readTree(first.data());
+                assertThat(p1.path("method").asText()).isEqualTo("notifications/progress");
+                assertThat(p1.path("params").path("progressToken").asText()).isEqualTo(progressToken);
+                assertThat(p1.path("params").path("progress").asDouble()).isEqualTo(1.0);
+                assertThat(p1.path("params").path("message").asText()).isEqualTo("step-1:" + taskId);
+
+                // Prove server task is actively running right before client abruptly disconnects
+                assertThat(gates.awaitCompleted(taskId, 50)).isFalse();
             }
 
             // 1. Server stays immediately responsive for subsequent requests
@@ -283,6 +328,7 @@ class HostARealHttpIntegrationTest {
             assertThat(gates.awaitCompleted(taskId, 2000)).isTrue();
         } finally {
             gates.clear(taskId);
+            readerExec.shutdownNow();
         }
     }
 }

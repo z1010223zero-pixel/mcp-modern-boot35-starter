@@ -11,23 +11,24 @@
 ### Host A (`poc/host-a-vanilla`)
 - [x] Unauthenticated `POST /mcp` rejected with `401` via Spring Security `FilterChain`.
 - [x] Untrusted `Origin` header rejected with `403` via `DefaultServerTransportSecurityValidator`.
-- [x] `server/discover` returns `200` with JSON-RPC `2.0` envelope, matching `id`, no `error`, and `supportedVersions` containing `2026-07-28`.
+- [x] `server/discover` returns `200` with strict JSON-RPC `2.0` envelope (`isIntegralNumber()` + exact `id`, no `error`, negative type-mismatch self-check) and `supportedVersions` containing `2026-07-28`.
 - [x] `tools/call` (JSON) returns `200` and propagates authenticated `Principal` from `SecurityContextHolder`.
 - [x] `tools/call` (SSE progress) returns `200` with `text/event-stream`, proving real-time incremental delivery of `step-1` progress frame while server task is gate-blocked before `step-2` and final JSON-RPC result on Tomcat `10.1.55`.
-- [x] Domain/business failure returns HTTP `200` with `result.isError=true` (no `error` field); unknown tool returns HTTP `400` with JSON-RPC protocol error code `-32602` (no `result` field).
-- [x] Abrupt client disconnect mid-SSE does not hang the server; subsequent requests succeed and the disconnected server task finishes cleanly within its bounded timeout.
-- [ ] Explicit graceful shutdown test with an active in-flight SSE request during container stop (planned for M0 Day 3).
+- [x] Domain/business failure returns HTTP `200` with `result.isError=true` (no `error` field); unknown tool returns HTTP `400` with strict integral JSON-RPC protocol error code `-32602` (no `result` field).
+- [x] Abrupt client disconnect mid-SSE (with bounded 2s frame read, exact `progressToken`/`step-1` check, and active-before-disconnect proof) does not hang the server; subsequent requests succeed and the disconnected server task finishes cleanly within its bounded timeout.
+- [x] Explicit graceful shutdown test (`server.shutdown=graceful`) with an active in-flight SSE request during container stop completes `step-2` + final JSON-RPC result and exits cleanly (`HostADay3VerificationTest`).
 
 ### Host B (`poc/host-b-spring-ai-11`)
 - [x] Existing Spring AI `1.1.8` `@Tool` / `ToolCallback` exposed via MCP `2026-07-28` without modifying business method code (`OrderToolService`).
-- [x] Parameter JSON Schema (`orderId`, `failAfterInsert`) and return semantics preserved via `tools/list` and `tools/call`.
+- [x] Exact structural JSON Schema equality (`type`, `properties`, `required`) and `description` preserved against the original Spring AI `1.1.8` `ToolCallback` baseline, with exact exposed tool set verified (`DOT-004`).
+- [x] Fail-fast startup detection (`IllegalStateException`) when multiple `ToolCallbackProvider`s declare duplicate tool names (`DOT-005`).
 - [x] Spring AOP `@PreAuthorize` enforced at execution time (unauthorized `bob` blocked with `ACCESS_DENIED`, authorized `alice` succeeds) and `@Transactional` commit + rollback verified against H2 database.
 - [x] Exact dependency conflict report for keeping vs replacing `spring-ai-starter-mcp-server-webmvc:1.1.8` documented (`NoClassDefFoundError: io/modelcontextprotocol/json/jackson/JacksonMcpJsonMapper`).
 
-### M0 Day 3 (Security & Graceful Shutdown) — Pending
-- [ ] Explicit shared `HmacRequestStateCodec` verification (cross-instance resume, TTL expiration, principal/tenant binding, tamper/mismatch rejection).
-- [ ] Graceful shutdown test with an active in-flight SSE request during container stop.
-- [ ] Final M0 Go/No-Go decision documented.
+### M0 Day 3 (Security & Go/No-Go)
+- [x] Explicit shared-key `HmacRequestStateCodec` verification (cross-instance resume, wrong-key/tamper/principal/tenant/TTL rejection, and plaintext non-confidentiality check in `HostADay3VerificationTest`).
+- [ ] Multi-round-trip HTTP MRTR end-to-end resume, dual-key rotation, and external replay deduplication (deferred to M1/M2 scope).
+- [ ] Independent review by Dot (`dot-audit/DOT-REVIEW.md`) and final M0 Go/No-Go decision before M1 Starter expansion.
 
 ## 3. Audit & Verification Policy
 
