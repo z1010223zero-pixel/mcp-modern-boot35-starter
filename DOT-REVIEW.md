@@ -124,3 +124,12 @@ M0 尚不整体 Go：实际 SDK 客户端互通不等于完整 conformance；其
 - **DOT-007 · P2 · OPEN（CI 断言精度）**：m0-verify.yml:35–39,46–50 扩展两个 host 的五项依赖版本校验，但字符串模式并非严格解析已解析版本字段，前缀/后缀不同版本可能被误认。建议按 resolved GAV 精确等值，补相邻版本/预发布版本负例。未发现当前实际依赖偏离，不把该质量门槛缺口当运行故障或全 BOM 校验。
 
 M0 可行性证据继续增强；原业务幂等、真实部署/授权生命周期及适用完整协议一致性门槛仍未经独立核查。B2 不等于兼容共存，不自动放行 M1/正式发布。
+
+## 审核记录 009 · 2026-12-28 21:26（UTC+8）
+
+审核对象：[main@ae4c37d](https://github.com/z1010223zero-pixel/mcp-modern-boot35-starter/commit/ae4c37da7e5a12e70e67103e73f758b0aa3b2eef)，完整 SHA `ae4c37da7e5a12e70e67103e73f758b0aa3b2eef`；独立模型 GPT-6.2 Astra Ultra。向前 2、落后 0，4 文件（CI、验证脚本、2 文档），生产代码未变；基础保护与独立审计链核实。[精确 CI 52302730625/job 161753339342](https://github.com/z1010223zero-pixel/mcp-modern-boot35-starter/actions/runs/52302730625/job/161753339342) 原始日志 checkout SHA 符合，Temurin17.0.21+2，A14/14、B1 9/9，零失败/跳过，B2 预期不兼容。非本地重跑。
+
+- DOT-001–006 保持原 VERIFIED 范围，#1 保持 closed，二节点 MRTR 仍限同 JVM 的测试装配范围，未发现新产品回归。
+- **DOT-007 · P2 · PARTIAL（原版本精度已验证，生产依赖身份残项）**：m0-verify.yml:30–43 新增严格检查，CI 实际通过 1 正 5 负自测以及两宿主 dependency:3.8.1:tree + BOM_VERIFY_OK。两份提交树的五项均为普通 jar、无 classifier、compile、准确版本；实际 CI 树没有上传归档或逐项正文，未发现当前依赖漂移。verify_bom_versions.py:44–64,77–92 精确解析 G/A/V，版本前后缀/缺失/不同版本重复正确判定；但丢弃 packaging、classifier、scope，同版本去重使 test-only 或仅附属分类工件也可能被认作生产依赖。应要求五个常规未分类 JAR 存在于对应宿主生产 classpath，补 test-only / classifier-only / 非 JAR 负例和合法同版本附属工件并存正例，不把重复正常路径误报。此为源码控制流，未执行反例。只称五项检查，不宣称全 BOM 差异。
+
+Host A/B1 技术可行性继续条件通过，实际部署及执行时授权、业务幂等和适用完整 conformance 未新增独立证据。M0 不自动整体 Go，未获明确里程碑调整前不放行 M1/发布。未改开发分支或 Issue。
