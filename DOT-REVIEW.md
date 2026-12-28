@@ -82,3 +82,15 @@ B1 路径 POM 已有，B2 仍仅文档描述；Day 3 安全、活跃 SSE 优雅�
 - DOT-001/002/003/005 无相关实现变更与新增回归证据，保持原 VERIFIED 范围。
 
 M0 尚不整体 Go：实际 SDK 客户端互通不等于完整 conformance；其余已声明验收门槛按计划单独确认。
+
+## 审核记录 005 · 2026-12-28 17:26（UTC+8）
+
+审核对象：[main@b5ae6fb](https://github.com/z1010223zero-pixel/mcp-modern-boot35-starter/commit/b5ae6fba6fe4651de1a6d2525baec3081f67bc04)，完整 SHA `b5ae6fba6fe4651de1a6d2525baec3081f67bc04`，独立模型 GPT-6.2 Astra Ultra；相对上轮向前 2、落后 0，4 文件（1 测试及 3 文档），修复提交 `fccecb86debc2f4c54211b58a96676583bdae7ec`，末提交仅 tracker。生产代码未变；两分支基础保护、审计链核实。
+
+独立读取精确提交 [CI 52258271895/job 161605574914](https://github.com/z1010223zero-pixel/mcp-modern-boot35-starter/actions/runs/52258271895/job/161605574914) 原始日志：Temurin 17.0.21+2，Host A 12/12（Day3 4、HTTP 7、官方 SDK 1）、Host B1 6/6，无跳过；Tomcat 10.1.55 graceful start/complete、宿主 BOM 三项检查通过。B2 为预期旧依赖冲突负例，不是共存兼容通过。未本地重跑。
+
+- **DOT-006 · VERIFIED（正常关停及慢探针误判门槛）**：HostADay3VerificationTest:230–233 先验证同认证探针 200，255–281 SSE 仍活跃、收到关闭事件后仅明确 503/ConnectException 作为拒绝，旧任务尚未结束；283–303 有界读取第二帧及匹配 ID/final 响应，限时关停；333–410 慢探针负例、超时和其他 IO 分开。精确 CI 通过，日志未区分实际为 503 或连接拒绝，不宣称两种均发生。强制关停超时另待验。
+- **DOT-001/002/003/004/005 · VERIFIED（原范围）**：生产代码未变且回归通过；004 仍只代表所测两工具 schema 保真。
+- **[#1](https://github.com/z1010223zero-pixel/mcp-modern-boot35-starter/issues/1) · P2 · OPEN**：Host B 工具桥接公开错误语义待稳定；HostBApplication:141–158、HostBRealHttpIntegrationTest:175–186 尚按既有内部文案检查。未观察真实泄露或权限绕过；与此前专项核查同 SHA，无新修复证据，不重复评论。
+
+未发现新的可证实 P0/P1/P2 回归。**M0 不自动 Go**：真实官方 Modern Java SDK 互通已测，不等于完整 conformance；强制停机、复杂 schema、多副本真实 HTTP MRTR/幂等及完整适用 conformance 尚待独立验收，Starter 未构建发布。
