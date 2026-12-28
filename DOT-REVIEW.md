@@ -70,3 +70,15 @@ B1 路径 POM 已有，B2 仍仅文档描述；Day 3 安全、活跃 SSE 优雅�
 - **DOT-006 · P2 · OPEN**：`HostADay3VerificationTest.java:218–250` 三次同步 readLine 无独立截止时间，触发关闭后固定等待 200ms 而非可观察排空屏障；改为有界事件读取与确定性顺序判据，增加负例。此次 CI 有 graceful start/complete 日志，不是已经复现的停机失败。
 
 官方 SDK 客户端互通已验，不等于官方 conformance 套件；完成剩余证据与 M0 门槛后再进入 Starter 扩展。
+
+## 审核记录 004 · 2026-12-28 16:24（UTC+8）
+
+审核对象：[main@a514057](https://github.com/z1010223zero-pixel/mcp-modern-boot35-starter/commit/a514057d8c2c7d92f6f87c46cd574fe8e5a434fc)，完整 SHA `a514057d8c2c7d92f6f87c46cd574fe8e5a434fc`。独立模型 GPT-6.2 Astra Ultra；相对上轮向前 2 提交、落后 0；5 文件仅测试及文档。修复提交 `f23a4a7610cc902d22a2e463c501839b3ef40519`，最后一笔仅 tracker。基础保护及审计链核验。
+
+核对精确提交 [CI run 52254463117/job 161593160802](https://github.com/z1010223zero-pixel/mcp-modern-boot35-starter/actions/runs/52254463117/job/161593160802) 原始日志：JDK17 Host A 11/11（7 HTTP、3 Day3、1 SDK），B 6/6，均无跳过，BOM 与 B2 预期不兼容检测通过。不是本地重跑，B2 不等于兼容通过。
+
+- **DOT-004 · VERIFIED（限所测两工具适配保真）**：`HostBRealHttpIntegrationTest.java:85–88,94–114,131–142` 原 ToolCallback 与 HTTP 返回整树 JSON 对比，225–245 单改顶层 additionalProperties 的负例被拒。基线来自同次运行、版本固定为 1.1.8，固定断言仅覆盖部分属性；复杂 schema/独立旧宿主全量 golden 未验。
+- **DOT-006 · P2 · REOPENED（收窄）**：`HostADay3VerificationTest.java:232–280,292–306,341–348` 已补三帧期限、挂起读超时负例、ContextClosedEvent、活跃 task 和真实 probe；固定 200ms 已去除。但 309–338 的 HTTP probe 每次 500ms 截止，把任意 IOException 视为拒绝，慢请求的 HttpTimeoutException 同属 IOException，不能单独证明不再接收。建议先正向验证同探针成功，超时另归证据不足并在总截止内有限重试，只认可明确 503/已证实 connector 拒绝；增加慢但仍接单的负例。此次日志确有 graceful start、测试跑绿，并非实测停机故障。
+- DOT-001/002/003/005 无相关实现变更与新增回归证据，保持原 VERIFIED 范围。
+
+M0 尚不整体 Go：实际 SDK 客户端互通不等于完整 conformance；其余已声明验收门槛按计划单独确认。
