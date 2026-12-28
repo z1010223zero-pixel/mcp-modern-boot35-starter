@@ -165,3 +165,14 @@ M1 独立制品接入及两项原缺陷实质闭合；新增队列 P2 与上述�
 - DOT001–009 与 #1 原限定范围维持 VERIFIED；#1 closed。本次未发现新的具体 P1/P2。真实多节点 Starter 部署/整体停机、执行时授权和业务幂等、Micrometer、实际适用 conformance 尚待单列验证；不把本次闭环当作生产发布授权。
 
 本轮仅维护独立审计文档，未改开发分支和 Issue。
+
+## 审核记录 013 · 2026-12-29 02:26（UTC+8）
+
+审核对象：[main@60f7be8](https://github.com/z1010223zero-pixel/mcp-modern-boot35-starter/commit/60f7be8a3cb48955b95025f2ca15378ec046dc8c)，完整 SHA `60f7be8a3cb48955b95025f2ca15378ec046dc8c`；独立模型 GPT-6.2 Astra Ultra。向前1、落后0，5 文件，基础保护及审计链核实。[精确 CI 52351416561/job161919769610](https://github.com/z1010223zero-pixel/mcp-modern-boot35-starter/actions/runs/52351416561/job/161919769610) checkout 一致，JDK17 A14+B1 9+Starter19+独立 consumer3=45/45，零失败/跳过；新增2项全过，三模块五项 BOM、2正9负与实际制品消费通过，B2为预期不兼容。未本地重跑。
+
+- **Starter 容器合作式正常关停 · VERIFIED（此次路径）**：McpModernServerAutoConfiguration:207–235 将 guard 生命周期 phase 设为0，先由 WebServer 优雅排空。MultiNodeAndShutdownRealHttpTest:285–394 实际 HTTP SSE 首段，随后 ctx.close，观察新请求不接收后释放门闩，第二段及最终结果标记完整、<5s关闭且 guard terminated；CI 原始日志确认 graceful shutdown complete。不是强制超时、任意非合作任务或 OS 层停机证明。
+- **Starter MRTR 双上下文 HTTP · VERIFIED（正向路径）**：同 JVM 两个独立 Spring/Tomcat 上下文、不同端口、共享 key、宿主 Basic 身份，:212–237,266–278 确认请求响应关联、跨节点恢复、原身份和业务字段。非两个 OS 进程的生产部署，不证明状态加密、重放防护或业务幂等。
+- **DOT-011 · P2 · OPEN（安全拒绝的独立验收精度）**：MultiNodeAndShutdownRealHttpTest:243–264 两条否定路径尚未固定协议允许的拒绝形式及关联 ID，也未独立确认业务恢复回调未执行；一般服务错误不足以证明正确保护。补正常与否定请求的精确契约、零恢复副作用及受控错误对照。源码及现有测试范围判断，无实际越权；不公开未修复敏感细节。
+- DOT001–010 原限定范围 VERIFIED，#1 closed；Micrometer、实际适用 conformance、真实多进程部署、权限撤销后执行复核及业务幂等仍待验。
+
+本轮仅更新独立审计文档，未改开发分支及 Issue。
