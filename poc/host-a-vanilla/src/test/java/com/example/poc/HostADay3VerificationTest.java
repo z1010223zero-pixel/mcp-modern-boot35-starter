@@ -2,6 +2,7 @@ package com.example.poc;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.sun.net.httpserver.HttpServer;
 import io.modelcontextprotocol.common.McpTransportContext;
 import io.modelcontextprotocol.json.McpJsonMapper;
 import io.modelcontextprotocol.json.jackson2.JacksonMcpJsonMapper;
@@ -19,13 +20,17 @@ import java.io.BufferedReader;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.InputStreamReader;
+import java.io.OutputStream;
 import java.io.PipedInputStream;
 import java.io.PipedOutputStream;
 import java.lang.reflect.Constructor;
+import java.net.ConnectException;
+import java.net.InetSocketAddress;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
+import java.net.http.HttpTimeoutException;
 import java.nio.charset.StandardCharsets;
 import java.security.SecureRandom;
 import java.time.Clock;
@@ -53,12 +58,24 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
  *    tampering, TTL expiry, principal+tenant binding, and honest non-confidentiality check).
  *    Note: HmacRequestStateCodec.open(...) returns null on verification failure.
  * 2. Real graceful shutdown of embedded Tomcat 10.1 while an SSE request is actively in-flight,
- *    using bounded per-frame deadlines and an observable Tomcat drain barrier (no blind sleep).
- * 3. Negative self-check proving bounded SSE reader fails fast with TimeoutException on stalled stream.
+ *    using bounded per-frame deadlines and an observable Tomcat drain barrier (positive pre-check
+ *    plus strict classification of 503 / ConnectException vs. inconclusive HttpTimeoutException).
+ * 3. Negative self-checks proving:
+ *    - bounded SSE reader fails fast with TimeoutException on a stalled stream, and
+ *    - a slow-but-still-accepting server (HttpTimeoutException) is NOT misclassified as drain rejection.
  */
 class HostADay3VerificationTest {
 
     private static final String PROTOCOL_VERSION = "2026-07-28";
+
+    enum ProbeOutcome {
+        ACCEPTED_200,
+        REJECTED_503,
+        REJECTED_CONNECT,
+        TIMED_OUT_INCONCLUSIVE,
+        OTHER_STATUS,
+        OTHER_IO_ERROR
+    }
 
     private static final class MutableClock extends Clock {
         private final AtomicReference<Instant> current;
@@ -209,6 +226,12 @@ class HostADay3VerificationTest {
             int port = ((ServletWebServerApplicationContext) ctx).getWebServer().getPort();
             HttpClient http = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(5)).build();
             String basic = "Basic " + Base64.getEncoder().encodeToString("alice:secret".getBytes(StandardCharsets.UTF_8));
+
+            // 0. Positive pre-check (DOT-006): confirm the exact same probe succeeds with HTTP 200 before shutdown
+            assertThat(probeOnce(port, basic, 1500))
+                .as("Discover probe must return 200 before graceful shutdown begins")
+                .isEqualTo(ProbeOutcome.ACCEPTED_200);
+
             String body = """
                 {"jsonrpc":"2.0","id":99,"method":"tools/call","params":{"name":"stream_gated","arguments":{"taskId":"%s","maxWaitMs":4000},"_meta":{"io.modelcontextprotocol/protocolVersion":"%s","io.modelcontextprotocol/clientCapabilities":{},"progressToken":"tok-%s"}}}
                 """.formatted(taskId, PROTOCOL_VERSION, taskId);
@@ -243,12 +266,12 @@ class HostADay3VerificationTest {
                 Future<?> shutdownFuture = shutdownExec.submit(ctx::close);
 
                 // 3. Deterministic drain barrier (DOT-006): wait for ContextClosedEvent AND verify Tomcat
-                // has entered graceful drain (new requests rejected with 503 / IOException)
+                // explicitly rejects new requests (HTTP 503 or ConnectException ONLY — never HttpTimeoutException)
                 assertThat(contextClosedPublished.await(3, TimeUnit.SECONDS)).isTrue();
-                boolean newRequestsRejected = awaitDrainBarrierRejectsNewRequests(port, basic, 3000);
-                assertThat(newRequestsRejected)
-                    .as("Tomcat graceful shutdown must reject new HTTP requests while draining active SSE")
-                    .isTrue();
+                ProbeOutcome rejectionOutcome = awaitConfirmedDrainRejection(port, basic, 500, 3000);
+                assertThat(rejectionOutcome)
+                    .as("Tomcat graceful shutdown must confirm rejection via HTTP 503 or ConnectException (not timeout)")
+                    .isIn(ProbeOutcome.REJECTED_503, ProbeOutcome.REJECTED_CONNECT);
 
                 // Deterministic proof: shutdown is STILL waiting on our active SSE stream (not completed prematurely)
                 assertThat(shutdownFuture.isDone()).isFalse();
@@ -306,14 +329,62 @@ class HostADay3VerificationTest {
         }
     }
 
-    private static boolean awaitDrainBarrierRejectsNewRequests(int port, String basicAuth, long maxWaitMs) throws InterruptedException {
-        HttpClient probeClient = HttpClient.newBuilder().connectTimeout(Duration.ofMillis(300)).build();
+    @Test
+    void test4_slowAcceptingServerTimeoutIsNotMisclassifiedAsDrainRejection() throws Exception {
+        // DOT-006 negative self-check: a slow server that STILL accepts requests (causing HttpTimeoutException)
+        // must be classified as TIMED_OUT_INCONCLUSIVE and NOT confirmed as REJECTED_503 / REJECTED_CONNECT.
+        HttpServer slowServer = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        ExecutorService serverExec = Executors.newCachedThreadPool();
+        slowServer.setExecutor(serverExec);
+        slowServer.createContext("/mcp", exchange -> {
+            try {
+                Thread.sleep(400);
+            } catch (InterruptedException ignored) {
+                Thread.currentThread().interrupt();
+            }
+            byte[] resp = "{\"jsonrpc\":\"2.0\",\"id\":777,\"result\":{}}".getBytes(StandardCharsets.UTF_8);
+            exchange.sendResponseHeaders(200, resp.length);
+            try (OutputStream os = exchange.getResponseBody()) {
+                os.write(resp);
+            }
+        });
+        slowServer.start();
+        try {
+            int port = slowServer.getAddress().getPort();
+            String basic = "Basic " + Base64.getEncoder().encodeToString("alice:secret".getBytes(StandardCharsets.UTF_8));
+            // Per-request timeout 120ms < 400ms server delay -> triggers HttpTimeoutException
+            ProbeOutcome outcome = awaitConfirmedDrainRejection(port, basic, 120, 350);
+            assertThat(outcome).isEqualTo(ProbeOutcome.TIMED_OUT_INCONCLUSIVE);
+        } finally {
+            slowServer.stop(0);
+            serverExec.shutdownNow();
+        }
+    }
+
+    private static ProbeOutcome awaitConfirmedDrainRejection(
+            int port, String basicAuth, long perRequestTimeoutMs, long overallDeadlineMs) throws InterruptedException {
+        long deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(overallDeadlineMs);
+        ProbeOutcome lastOutcome = ProbeOutcome.OTHER_IO_ERROR;
+        while (System.nanoTime() < deadline) {
+            lastOutcome = probeOnce(port, basicAuth, perRequestTimeoutMs);
+            if (lastOutcome == ProbeOutcome.REJECTED_503 || lastOutcome == ProbeOutcome.REJECTED_CONNECT) {
+                return lastOutcome;
+            }
+            TimeUnit.MILLISECONDS.sleep(25);
+        }
+        return lastOutcome;
+    }
+
+    private static ProbeOutcome probeOnce(int port, String basicAuth, long requestTimeoutMs) throws InterruptedException {
+        HttpClient probeClient = HttpClient.newBuilder()
+            .connectTimeout(Duration.ofMillis(Math.min(requestTimeoutMs, 300)))
+            .build();
         String probeBody = """
             {"jsonrpc":"2.0","id":777,"method":"server/discover","params":{"_meta":{"io.modelcontextprotocol/protocolVersion":"%s","io.modelcontextprotocol/clientCapabilities":{}}}}
             """.formatted(PROTOCOL_VERSION);
         HttpRequest probeReq = HttpRequest.newBuilder()
             .uri(URI.create("http://127.0.0.1:" + port + "/mcp"))
-            .timeout(Duration.ofMillis(500))
+            .timeout(Duration.ofMillis(requestTimeoutMs))
             .header("Content-Type", "application/json")
             .header("Accept", "application/json")
             .header("MCP-Protocol-Version", PROTOCOL_VERSION)
@@ -321,19 +392,32 @@ class HostADay3VerificationTest {
             .header("Authorization", basicAuth)
             .POST(HttpRequest.BodyPublishers.ofString(probeBody))
             .build();
+        try {
+            HttpResponse<String> resp = probeClient.send(probeReq, HttpResponse.BodyHandlers.ofString());
+            if (resp.statusCode() == 200) {
+                return ProbeOutcome.ACCEPTED_200;
+            }
+            if (resp.statusCode() == 503) {
+                return ProbeOutcome.REJECTED_503;
+            }
+            return ProbeOutcome.OTHER_STATUS;
+        } catch (HttpTimeoutException e) {
+            return ProbeOutcome.TIMED_OUT_INCONCLUSIVE;
+        } catch (IOException e) {
+            if (hasCause(e, ConnectException.class)) {
+                return ProbeOutcome.REJECTED_CONNECT;
+            }
+            return ProbeOutcome.OTHER_IO_ERROR;
+        }
+    }
 
-        long deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(maxWaitMs);
-        while (System.nanoTime() < deadline) {
-            try {
-                HttpResponse<String> probeResp = probeClient.send(probeReq, HttpResponse.BodyHandlers.ofString());
-                if (probeResp.statusCode() == 503) {
-                    return true;
-                }
-            } catch (IOException e) {
-                // Connector paused / refusing new connections during graceful drain
+    private static boolean hasCause(Throwable t, Class<? extends Throwable> target) {
+        Throwable cur = t;
+        while (cur != null) {
+            if (target.isInstance(cur)) {
                 return true;
             }
-            TimeUnit.MILLISECONDS.sleep(25);
+            cur = cur.getCause();
         }
         return false;
     }
