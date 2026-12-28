@@ -10,7 +10,7 @@ It is **not** intended to replace Spring AI 2.x on greenfield Spring Boot 4.x ap
 
 ### 2.1 SDK Dependency Isolation (Jackson 2 vs Jackson 3)
 - `io.modelcontextprotocol.sdk:mcp` bundles `mcp-json-jackson3`, which conflicts with Spring Boot 3.5.x's Jackson 2 baseline.
-- We depend directly on `io.modelcontextprotocol.sdk:mcp-core:2.2.1` + `io.modelcontextprotocol.sdk:mcp-json-jackson2:2.2.1`, reusing Spring Boot's managed Jackson 2 `ObjectMapper` via `JacksonMcpJsonMapper`.
+- We depend directly on `io.modelcontextprotocol.sdk:mcp-core:2.2.1` + `io.modelcontextprotocol.sdk:mcp-json-jackson2:2.2.1`, reusing Spring Boot's managed Jackson 2 `ObjectMapper` via `io.modelcontextprotocol.json.jackson2.JacksonMcpJsonMapper`.
 - **Host BOM integrity rule**: The Starter must **not** force-override the host's Tomcat/Servlet, Reactor, or Jackson BOMs. If a future SDK version breaks binary compatibility with Boot 3.5.16's managed versions (`tomcat-embed-core:10.1.55`, `reactor-core:3.7.19`, `jackson-databind:2.21.4`), we stop rather than hijack host dependencies.
 
 ### 2.2 Transport Mounting (`HttpServletMcpTransport` via `ServletRegistrationBean`)
@@ -19,11 +19,17 @@ It is **not** intended to replace Spring AI 2.x on greenfield Spring Boot 4.x ap
   - Trade-off: Bypasses Spring MVC `HandlerInterceptor`s (acceptable because security/auth/observability belong in Servlet Filters and MCP handler wrappers).
 - **Deferred**: Rewriting a custom `RouterFunction<ServerResponse>` transport for Spring Framework 6.2.
 
-### 2.3 Spring AI 1.1.x Coexistence Reality (Host B)
-- Spring AI `1.1.x` legacy MCP starters transitively depend on `io.modelcontextprotocol.sdk:mcp-core:0.18.x`, which shares the exact same Maven GAV as `2.2.1`.
-- Therefore, M0 Day 2 explicitly separates:
-  - **Path B1 (Primary)**: Keep Spring AI `1.1.x` `@Tool` / `ToolCallback` / `@Transactional` / `@PreAuthorize` beans, exclude `spring-ai-starter-mcp-server-*`, and bridge them to `McpSyncTool` on `mcp-core:2.2.1`.
-  - **Path B2 (Exploratory)**: Document the exact conflict behavior when legacy Spring AI 1.1 MCP starters remain on the classpath, and check whether single-artifact `2.2.1` (which includes both legacy and modern packages) is viable or out of scope.
+### 2.3 Spring AI 1.1.x Coexistence Reality (Host B — Verified)
+- **Path B1 (Supported & Verified in `poc/host-b-spring-ai-11`)**:
+  - Retain `org.springframework.ai:spring-ai-model:1.1.8` and all existing `@Tool` / `@ToolParam` / `ToolCallbackProvider` / `@Transactional` / `@PreAuthorize` Spring beans untouched.
+  - Exclude `spring-ai-starter-mcp-server-*` (which pulls legacy MCP SDK `0.18.x`).
+  - Bridge `ToolCallback` instances to `McpSyncTool` on `mcp-core:2.2.1`, capturing the authenticated `SecurityContext` in `HttpServletMcpTransport.contextExtractor` and restoring it around `callback.call(argsJson)` in a `try/finally` block so Spring Security AOP proxies (`@PreAuthorize`) and `@Transactional` work identically on worker threads.
+- **Path B2 (Verified Incompatible — Out of Scope for Coexistence)**:
+  - Adding `org.springframework.ai:spring-ai-starter-mcp-server-webmvc:1.1.8` alongside `mcp-core:2.2.1` + `mcp-json-jackson2:2.2.1` fails Spring context initialization with:
+    `java.lang.NoClassDefFoundError: io/modelcontextprotocol/json/jackson/JacksonMcpJsonMapper`
+    at `McpServerSseWebMvcAutoConfiguration.webMvcSseServerTransportProvider(McpServerSseWebMvcAutoConfiguration.java:81)`.
+  - Root cause: Spring AI `1.1.8`'s legacy MCP auto-configuration was compiled against MCP SDK `0.18.x` (`io.modelcontextprotocol.json.jackson.JacksonMcpJsonMapper`), whereas Maven dependency mediation resolves `mcp-json-jackson2` to `2.2.1`, where the class moved to `io.modelcontextprotocol.json.jackson2.JacksonMcpJsonMapper`.
+  - Conclusion: Running Spring AI 1.1's legacy MCP auto-configuration and MCP SDK 2.2.1 in the same JVM classpath is unsupported; migration replaces the legacy MCP server starter with Path B1.
 
 ## 3. Security Boundaries (Non-Negotiable)
 

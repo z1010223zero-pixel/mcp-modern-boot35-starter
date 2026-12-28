@@ -14,45 +14,51 @@ This project investigates and (pending M0 Go/No-Go gates) builds a migration-fri
 
 | Milestone | Scope | Status |
 | :--- | :--- | :--- |
-| **M0 Day 1 (`poc/host-a-vanilla`)** | Vanilla Spring Boot `3.5.16` + Java 17 + `mcp-core:2.2.1` + `mcp-json-jackson2:2.2.1` (no Boot BOM overrides) | **Implemented & verified in isolated sandbox (6/6 real HTTP tests passed)** |
-| **M0 Day 2 (`poc/host-b-spring-ai-11`)** | Spring Boot `3.5.16` + Spring AI `1.1.x` (`@Tool`/`ToolCallback`, `@Transactional`, `@PreAuthorize`) bridge & conflict verification | **Not started** |
-| **M0 Day 3** | Security boundary verification (shared HMAC key/TTL/binding, execution-time authz) & Go/No-Go decision | **Not started** |
+| **M0 Day 1 (`poc/host-a-vanilla`)** | Vanilla Spring Boot `3.5.16` + Java 17 + `mcp-core:2.2.1` + `mcp-json-jackson2:2.2.1` (no Boot BOM overrides); hardened for `DOT-001`/`DOT-002`/`DOT-003` | **Implemented & verified in isolated sandbox (6/6 real HTTP tests passed; awaiting Dot re-review)** |
+| **M0 Day 2 (`poc/host-b-spring-ai-11`)** | Spring Boot `3.5.16` + Spring AI `1.1.8` (`@Tool`/`ToolCallback`, `@Transactional`, `@PreAuthorize`) Path B1 bridge + Path B2 legacy coexistence probe | **Path B1 verified (4/4 real HTTP tests passed); Path B2 conflict root cause documented (`NoClassDefFoundError`)** |
+| **M0 Day 3** | Security boundary verification (shared HMAC key/TTL/binding, execution-time authz) & graceful shutdown under active in-flight SSE; M0 Go/No-Go decision | **Not started** |
 | **M1 (Starter)** | AutoConfiguration, explicit tool exposure, Spring AI 1.1 bridge | **Blocked on M0 Go gate** |
 | **M2 (Conformance & Release)** | Official MCP `2026-07-28` Conformance Suite & Maven Central | **Not started** |
 
-> Note: This repository currently contains **only** the M0 Day 1 PoC (`poc/host-a-vanilla`) and design/governance docs. No Starter artifact has been built or published yet.
+> Note: This repository currently contains **only** the M0 Day 1 & Day 2 PoCs (`poc/host-a-vanilla`, `poc/host-b-spring-ai-11`) and design/governance docs. No Starter artifact has been built or published yet.
 
-## Verified Dependency Matrix (`poc/host-a-vanilla`)
+## Verified Dependency Matrix (Zero Boot BOM Overrides)
 
 Without overriding Spring Boot `3.5.16`'s parent BOM:
 
 - **JDK**: `17` (`OpenJDK 17.0.21.1` in isolated test environment)
 - **Spring Boot**: `3.5.16`
 - **Tomcat / Servlet**: `tomcat-embed-core:10.1.55` (Jakarta Servlet 6.0; `mcp-core:2.2.1` compiles against `provided` Servlet 6.1)
-- **Spring Framework / WebMVC**: `6.2.19`
+- **Spring Framework / WebMVC / AOP / JDBC / TX**: `6.2.19`
 - **Spring Security**: `6.5.11`
 - **Project Reactor**: `reactor-core:3.7.19` (`reactor-bom:2024.0.18`; `mcp-core:2.2.1` declares `3.9.0`)
 - **Jackson 2**: `jackson-databind:2.21.4`, `jackson-annotations:2.21`
 - **JSpecify**: `1.0.0` (`mcp-core:2.2.1` declares `1.0.1`)
 - **MCP Java SDK**: `io.modelcontextprotocol.sdk:mcp-core:2.2.1` + `io.modelcontextprotocol.sdk:mcp-json-jackson2:2.2.1`
 - **JSON Schema Validator**: `com.networknt:json-schema-validator:2.0.8`
+- **Spring AI (Host B only)**: `org.springframework.ai:spring-ai-model:1.1.8` (`spring-ai-commons:1.1.8`), `h2:2.3.232`, `HikariCP:6.3.3`
 
-Full resolved dependency tree: `poc/host-a-vanilla/dependency-tree.txt`.
+Full resolved dependency trees:
+- `poc/host-a-vanilla/dependency-tree.txt`
+- `poc/host-b-spring-ai-11/dependency-tree.txt`
 
-## Reproducible Verification (`poc/host-a-vanilla`)
+## Reproducible Verification
 
 Run inside an isolated environment with JDK 17 and Maven 3.8+:
 
 ```bash
-cd poc/host-a-vanilla
-mvn -B test
+cd poc/host-a-vanilla && mvn -B test
+cd ../host-b-spring-ai-11 && mvn -B test
 ```
 
-Latest isolated sandbox result: `Tests run: 6, Failures: 0, Errors: 0, Skipped: 0` (JDK `HttpClient` against embedded Tomcat `10.1.55`, no `MockMvc`).
+Latest isolated sandbox results:
+- `poc/host-a-vanilla`: `Tests run: 6, Failures: 0, Errors: 0, Skipped: 0` (real JDK `HttpClient` against embedded Tomcat `10.1.55`, including strict JSON-RPC envelope parsing, live `InputStream` gate-latched incremental SSE streaming, and bounded task cleanup after abrupt client disconnect).
+- `poc/host-b-spring-ai-11` (Path B1): `Tests run: 4, Failures: 0, Errors: 0, Skipped: 0` (verifies untouched `@Tool`/`@ToolParam` JSON Schema preservation, `@PreAuthorize` negative & positive enforcement via `SecurityContext` propagation, and `@Transactional` commit & rollback through Spring AOP proxies).
 
-Known caveats observed during M0 Day 1 testing:
-1. **Sync streaming cancellation**: When an HTTP client disconnects mid-SSE stream, the server remains healthy for subsequent requests, but the synchronous handler thread is not interrupted automatically and logs `DefaultAsyncNotifier: Failed to emit notification ... FAIL_CANCELLED`. Any future Starter must add timeout/cancellation guards for sync streaming tools.
-2. **Default `HmacRequestStateCodec` key**: Without an explicit shared key, the SDK generates a random per-process key (unsafe for multi-replica MRTR).
+Known caveats & verified incompatibilities:
+1. **Path B2 incompatibility (Legacy Spring AI 1.1 MCP starter coexistence)**: Keeping `spring-ai-starter-mcp-server-webmvc:1.1.8` on the same classpath as `mcp-core:2.2.1` + `mcp-json-jackson2:2.2.1` fails at Spring context startup with `NoClassDefFoundError: io/modelcontextprotocol/json/jackson/JacksonMcpJsonMapper` (SDK `0.18.x` used package `io.modelcontextprotocol.json.jackson`, whereas SDK `2.2.1` moved the Jackson 2 binding to `io.modelcontextprotocol.json.jackson2`). Therefore, Path B1 (removing `spring-ai-starter-mcp-server-*` while keeping `spring-ai-model` and bridging `@Tool`/`ToolCallback`) is the supported migration route.
+2. **Sync streaming cancellation**: When an HTTP client disconnects mid-SSE stream, the server remains healthy for subsequent requests and bounded tasks exit cleanly, but the synchronous handler thread is not interrupted automatically by the SDK and logs `DefaultAsyncNotifier: Failed to emit notification ... FAIL_CANCELLED`. Any future Starter must add timeout/cancellation guards for sync streaming tools.
+3. **Default `HmacRequestStateCodec` key**: Without an explicit shared key, the SDK generates a random per-process key (unsafe for multi-replica MRTR).
 
 ## Docs & Governance
 

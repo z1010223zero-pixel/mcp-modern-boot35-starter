@@ -11,18 +11,23 @@
 ### Host A (`poc/host-a-vanilla`)
 - [x] Unauthenticated `POST /mcp` rejected with `401` via Spring Security `FilterChain`.
 - [x] Untrusted `Origin` header rejected with `403` via `DefaultServerTransportSecurityValidator`.
-- [x] `server/discover` returns `200` with `supportedVersions` containing `2026-07-28`.
+- [x] `server/discover` returns `200` with JSON-RPC `2.0` envelope, matching `id`, no `error`, and `supportedVersions` containing `2026-07-28`.
 - [x] `tools/call` (JSON) returns `200` and propagates authenticated `Principal` from `SecurityContextHolder`.
-- [x] `tools/call` (SSE progress) returns `200` with `text/event-stream`, progress frames, and final result frame on Tomcat `10.1.55`.
-- [x] Domain/business failure returns HTTP `200` with MCP `isError=true`; unknown tool returns JSON-RPC protocol error (`-32602`).
-- [x] Client disconnect mid-SSE does not hang the server; subsequent requests succeed.
-- [ ] Explicit graceful shutdown test with an in-flight request during container stop (planned for M0 Day 3).
+- [x] `tools/call` (SSE progress) returns `200` with `text/event-stream`, proving real-time incremental delivery of `step-1` progress frame while server task is gate-blocked before `step-2` and final JSON-RPC result on Tomcat `10.1.55`.
+- [x] Domain/business failure returns HTTP `200` with `result.isError=true` (no `error` field); unknown tool returns HTTP `400` with JSON-RPC protocol error code `-32602` (no `result` field).
+- [x] Abrupt client disconnect mid-SSE does not hang the server; subsequent requests succeed and the disconnected server task finishes cleanly within its bounded timeout.
+- [ ] Explicit graceful shutdown test with an active in-flight SSE request during container stop (planned for M0 Day 3).
 
-### Host B (`poc/host-b-spring-ai-11`) — Pending
-- [ ] Existing Spring AI `1.1.x` `@Tool` / `ToolCallback` exposed via MCP `2026-07-28` without modifying business method code.
-- [ ] Parameter JSON Schema and return semantics preserved.
-- [ ] Spring AOP `@Transactional` and `@PreAuthorize` proxies remain active during MCP tool invocation.
-- [ ] Exact dependency conflict report for keeping vs replacing `spring-ai-starter-mcp-server-*`.
+### Host B (`poc/host-b-spring-ai-11`)
+- [x] Existing Spring AI `1.1.8` `@Tool` / `ToolCallback` exposed via MCP `2026-07-28` without modifying business method code (`OrderToolService`).
+- [x] Parameter JSON Schema (`orderId`, `failAfterInsert`) and return semantics preserved via `tools/list` and `tools/call`.
+- [x] Spring AOP `@PreAuthorize` enforced at execution time (unauthorized `bob` blocked with `ACCESS_DENIED`, authorized `alice` succeeds) and `@Transactional` commit + rollback verified against H2 database.
+- [x] Exact dependency conflict report for keeping vs replacing `spring-ai-starter-mcp-server-webmvc:1.1.8` documented (`NoClassDefFoundError: io/modelcontextprotocol/json/jackson/JacksonMcpJsonMapper`).
+
+### M0 Day 3 (Security & Graceful Shutdown) — Pending
+- [ ] Explicit shared `HmacRequestStateCodec` verification (cross-instance resume, TTL expiration, principal/tenant binding, tamper/mismatch rejection).
+- [ ] Graceful shutdown test with an active in-flight SSE request during container stop.
+- [ ] Final M0 Go/No-Go decision documented.
 
 ## 3. Audit & Verification Policy
 

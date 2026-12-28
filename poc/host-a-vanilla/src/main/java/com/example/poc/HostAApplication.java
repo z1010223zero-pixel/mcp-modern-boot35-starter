@@ -32,6 +32,9 @@ import org.springframework.security.web.SecurityFilterChain;
 
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 @SpringBootApplication
@@ -39,6 +42,57 @@ public class HostAApplication {
 
     public static void main(String[] args) {
         SpringApplication.run(HostAApplication.class, args);
+    }
+
+    /**
+     * Test coordination hooks for proving real-time incremental SSE delivery (DOT-002)
+     * and bounded task completion/cleanup after client disconnect (DOT-003).
+     */
+    @Bean
+    StreamGateRegistry streamGateRegistry() {
+        return new StreamGateRegistry();
+    }
+
+    public static final class StreamGateRegistry {
+        private final Map<String, CountDownLatch> allowFinishLatches = new ConcurrentHashMap<>();
+        private final Map<String, CountDownLatch> completedLatches = new ConcurrentHashMap<>();
+
+        public void registerTask(String taskId) {
+            allowFinishLatches.put(taskId, new CountDownLatch(1));
+            completedLatches.put(taskId, new CountDownLatch(1));
+        }
+
+        public void allowFinish(String taskId) {
+            CountDownLatch latch = allowFinishLatches.get(taskId);
+            if (latch != null) {
+                latch.countDown();
+            }
+        }
+
+        public boolean awaitFinishPermission(String taskId, long timeoutMs) throws InterruptedException {
+            CountDownLatch latch = allowFinishLatches.get(taskId);
+            if (latch == null) {
+                return true;
+            }
+            return latch.await(timeoutMs, TimeUnit.MILLISECONDS);
+        }
+
+        public void markCompleted(String taskId) {
+            CountDownLatch latch = completedLatches.get(taskId);
+            if (latch != null) {
+                latch.countDown();
+            }
+        }
+
+        public boolean awaitCompleted(String taskId, long timeoutMs) throws InterruptedException {
+            CountDownLatch latch = completedLatches.get(taskId);
+            return latch != null && latch.await(timeoutMs, TimeUnit.MILLISECONDS);
+        }
+
+        public void clear(String taskId) {
+            allowFinishLatches.remove(taskId);
+            completedLatches.remove(taskId);
+        }
     }
 
     @Bean
@@ -66,7 +120,7 @@ public class HostAApplication {
     }
 
     @Bean
-    McpSyncToolRepository toolRepository(McpJsonMapper jsonMapper) {
+    McpSyncToolRepository toolRepository(McpJsonMapper jsonMapper, StreamGateRegistry gates) {
         McpSyncTool whoami = McpSyncTool.of(
             McpSchema.Tool.builder("whoami", jsonMapper, """
                 {"type":"object","properties":{"echo":{"type":"string"}}}
@@ -81,31 +135,33 @@ public class HostAApplication {
             }
         );
 
-        McpSyncTool streamProgress = McpSyncTool.of(
-            McpSchema.Tool.builder("stream_progress", jsonMapper, """
-                {"type":"object","properties":{"steps":{"type":"integer"}}}
-                """).description("Emit SSE progress notifications then finish").build(),
+        McpSyncTool streamGated = McpSyncTool.of(
+            McpSchema.Tool.builder("stream_gated", jsonMapper, """
+                {"type":"object","properties":{"taskId":{"type":"string"},"maxWaitMs":{"type":"integer"}},"required":["taskId"]}
+                """).description("Emit step-1 progress immediately, wait on gate, then emit step-2 and complete").build(),
             (ctx, req) -> McpSyncResponse.streaming(notifier -> {
-                int steps = 3;
-                if (req.arguments() != null && req.arguments().get("steps") instanceof Number n) {
-                    steps = n.intValue();
+                String taskId = String.valueOf(req.arguments().get("taskId"));
+                long maxWaitMs = 3000L;
+                if (req.arguments().get("maxWaitMs") instanceof Number n) {
+                    maxWaitMs = n.longValue();
                 }
-                for (int i = 1; i <= steps; i++) {
-                    notifier.progress((double) i, (double) steps, "step-" + i);
-                    try {
-                        Thread.sleep(60);
-                    } catch (InterruptedException e) {
-                        Thread.currentThread().interrupt();
-                        return McpSchema.CallToolResult.builder()
-                            .addContent(McpSchema.TextContent.builder("cancelled").build())
-                            .isError(true)
-                            .build();
-                    }
+                try {
+                    notifier.progress(1.0, 2.0, "step-1:" + taskId);
+                    boolean released = gates.awaitFinishPermission(taskId, maxWaitMs);
+                    notifier.progress(2.0, 2.0, (released ? "step-2:" : "timeout:") + taskId);
+                    return McpSchema.CallToolResult.builder()
+                        .addContent(McpSchema.TextContent.builder((released ? "done:" : "bounded-timeout:") + taskId).build())
+                        .isError(!released)
+                        .build();
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                    return McpSchema.CallToolResult.builder()
+                        .addContent(McpSchema.TextContent.builder("interrupted:" + taskId).build())
+                        .isError(true)
+                        .build();
+                } finally {
+                    gates.markCompleted(taskId);
                 }
-                return McpSchema.CallToolResult.builder()
-                    .addContent(McpSchema.TextContent.builder("done-" + steps).build())
-                    .isError(false)
-                    .build();
             })
         );
 
@@ -121,7 +177,7 @@ public class HostAApplication {
 
         Map<String, McpSyncTool> tools = Map.of(
             "whoami", whoami,
-            "stream_progress", streamProgress,
+            "stream_gated", streamGated,
             "fail_biz", failBiz
         );
 
