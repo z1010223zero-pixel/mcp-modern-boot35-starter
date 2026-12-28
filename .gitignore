@@ -1,0 +1,24 @@
+# Build outputs
+target/
+build/
+out/
+
+# IDE & OS
+.idea/
+*.iml
+.vscode/
+.DS_Store
+Thumbs.db
+
+# Logs & dumps
+*.log
+*.hprof
+hs_err_pid*.log
+
+# Local secrets / env
+.env
+.env.*
+*.pem
+*.key
+*.p12
+*.jks

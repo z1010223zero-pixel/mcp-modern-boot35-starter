@@ -1,0 +1,13 @@
+server:
+  port: 0
+  shutdown: graceful
+
+spring:
+  lifecycle:
+    timeout-per-shutdown-phase: 5s
+  application:
+    name: host-a-vanilla
+
+logging:
+  level:
+    io.modelcontextprotocol: INFO
