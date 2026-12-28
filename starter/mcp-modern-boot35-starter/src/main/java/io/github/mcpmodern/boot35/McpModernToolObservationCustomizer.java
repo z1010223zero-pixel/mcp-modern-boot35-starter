@@ -6,7 +6,7 @@ import io.modelcontextprotocol.modern.McpSchema;
 import io.modelcontextprotocol.modern.server.McpSyncResponse;
 import io.modelcontextprotocol.modern.server.feature.McpSyncTool;
 
-import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
 
 /**
  * {@link McpModernToolCustomizer} that instruments every registered {@link McpSyncTool} invocation
@@ -16,13 +16,21 @@ import java.util.concurrent.atomic.AtomicBoolean;
  * {@code mcp.tool.outcome}) and sanitized error categories without ever capturing tool arguments,
  * principals, {@code requestState}, raw exception messages, or response payloads. For
  * {@link McpSyncResponse.Streaming} tools, keeps the observation open across the asynchronous
- * streaming callback, stops it exactly once on completion or error, and registers an unfinished-stream
- * cleanup hook with {@link McpModernObservationFilter} so early cancellation before the streaming body
- * executes never leaks an active observation.</p>
+ * streaming callback using an atomic lifecycle state machine so that:</p>
+ * <ul>
+ *   <li>If the request ends before the streaming body ever begins executing, the request cleanup hook
+ *       closes the unstarted tool observation exactly once with {@code mcp.tool.outcome=cancelled}.</li>
+ *   <li>Once the streaming body begins executing, the body owns stopping the tool observation on its
+ *       actual completion or exception—never prematurely closed while tool code is still running.</li>
+ * </ul>
  */
 public class McpModernToolObservationCustomizer implements McpModernToolCustomizer {
 
     public static final String OBSERVATION_NAME = "mcp.modern.server.tool";
+
+    private static final int STREAM_HANDED_OFF = 0;
+    private static final int STREAM_BODY_STARTED = 1;
+    private static final int STREAM_CANCELLED_UNSTARTED = 2;
 
     private final ObservationRegistry observationRegistry;
 
@@ -45,9 +53,9 @@ public class McpModernToolObservationCustomizer implements McpModernToolCustomiz
                 McpSyncResponse<McpSchema.CallToolOutcome> response = delegate.call(ctx, req);
                 if (response instanceof McpSyncResponse.Streaming<McpSchema.CallToolOutcome> streaming) {
                     McpSyncResponse.Body<McpSchema.CallToolOutcome> delegateBody = streaming.body();
-                    AtomicBoolean stopped = new AtomicBoolean(false);
+                    AtomicInteger streamState = new AtomicInteger(STREAM_HANDED_OFF);
                     McpModernObservationFilter.registerUnfinishedStreamCleanup(() -> {
-                        if (stopped.compareAndSet(false, true)) {
+                        if (streamState.compareAndSet(STREAM_HANDED_OFF, STREAM_CANCELLED_UNSTARTED)) {
                             observation.lowCardinalityKeyValue("mcp.tool.mode", "streaming");
                             observation.lowCardinalityKeyValue("mcp.tool.outcome", "cancelled");
                             observation.stop();
@@ -55,23 +63,23 @@ public class McpModernToolObservationCustomizer implements McpModernToolCustomiz
                     });
                     handedOffToStream = true;
                     return McpSyncResponse.streaming(notifier -> {
+                        boolean ownsObservation = streamState.compareAndSet(STREAM_HANDED_OFF, STREAM_BODY_STARTED);
+                        if (!ownsObservation) {
+                            return delegateBody.run(notifier);
+                        }
                         try (Observation.Scope streamScope = observation.openScope()) {
                             McpSchema.CallToolOutcome outcome = delegateBody.run(notifier);
-                            if (stopped.compareAndSet(false, true)) {
-                                observation.lowCardinalityKeyValue("mcp.tool.mode", "streaming");
-                                observation.lowCardinalityKeyValue("mcp.tool.outcome", classifyOutcome(outcome));
-                                observation.stop();
-                            }
+                            observation.lowCardinalityKeyValue("mcp.tool.mode", "streaming");
+                            observation.lowCardinalityKeyValue("mcp.tool.outcome", classifyOutcome(outcome));
                             return outcome;
                         } catch (Throwable ex) {
-                            if (stopped.compareAndSet(false, true)) {
-                                observation.lowCardinalityKeyValue("mcp.tool.mode", "streaming");
-                                observation.lowCardinalityKeyValue("mcp.tool.outcome", "exception");
-                                observation.error(McpModernObservationException.of(
-                                    McpModernObservationException.CATEGORY_STREAMING_TOOL));
-                                observation.stop();
-                            }
+                            observation.lowCardinalityKeyValue("mcp.tool.mode", "streaming");
+                            observation.lowCardinalityKeyValue("mcp.tool.outcome", "exception");
+                            observation.error(McpModernObservationException.of(
+                                McpModernObservationException.CATEGORY_STREAMING_TOOL));
                             throw ex;
+                        } finally {
+                            observation.stop();
                         }
                     });
                 }

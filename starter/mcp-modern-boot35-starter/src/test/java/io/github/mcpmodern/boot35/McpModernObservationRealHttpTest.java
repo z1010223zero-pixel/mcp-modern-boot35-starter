@@ -7,7 +7,10 @@ import io.micrometer.observation.ObservationRegistry;
 import io.modelcontextprotocol.json.McpJsonMapper;
 import io.modelcontextprotocol.modern.McpSchema;
 import io.modelcontextprotocol.modern.server.McpSyncResponse;
+import io.modelcontextprotocol.modern.server.McpRequestContext;
 import io.modelcontextprotocol.modern.server.feature.McpSyncTool;
+import io.modelcontextprotocol.modern.server.feature.McpSyncToolRepository;
+import io.modelcontextprotocol.modern.server.feature.ToolsPage;
 import jakarta.servlet.AsyncContext;
 import jakarta.servlet.DispatcherType;
 import jakarta.servlet.ServletException;
@@ -168,6 +171,7 @@ class McpModernObservationRealHttpTest {
     static final class StreamObservationGate {
         final CountDownLatch step1Sent = new CountDownLatch(1);
         final CountDownLatch allowStep2 = new CountDownLatch(1);
+        final AtomicBoolean bodyFinished = new AtomicBoolean(false);
     }
 
     @Configuration
@@ -272,19 +276,25 @@ class McpModernObservationRealHttpTest {
             return McpSyncTool.of(
                 McpSchema.Tool.builder("obs_stream", jsonMapper, "{\"type\":\"object\",\"properties\":{}}")
                     .description("Streaming SSE tool for async observation lifecycle verification").build(),
-                (ctx, req) -> McpSyncResponse.streaming(notifier -> guard.runBounded(Duration.ofSeconds(10), () -> {
-                    notifier.progress(0.5, 1.0, "obs-step-1");
-                    gate.step1Sent.countDown();
-                    boolean released = gate.allowStep2.await(8, TimeUnit.SECONDS);
-                    if (!released) {
-                        throw new IllegalStateException("Stream gate timed out");
+                (ctx, req) -> McpSyncResponse.streaming(notifier -> {
+                    try {
+                        return guard.runBounded(Duration.ofSeconds(10), () -> {
+                            notifier.progress(0.5, 1.0, "obs-step-1");
+                            gate.step1Sent.countDown();
+                            boolean released = gate.allowStep2.await(8, TimeUnit.SECONDS);
+                            if (!released) {
+                                throw new IllegalStateException("Stream gate timed out");
+                            }
+                            notifier.progress(1.0, 1.0, "obs-step-2");
+                            return McpSchema.CallToolResult.builder()
+                                .addContent(McpSchema.TextContent.builder("obs-stream-done").build())
+                                .isError(false)
+                                .build();
+                        });
+                    } finally {
+                        gate.bodyFinished.set(true);
                     }
-                    notifier.progress(1.0, 1.0, "obs-step-2");
-                    return McpSchema.CallToolResult.builder()
-                        .addContent(McpSchema.TextContent.builder("obs-stream-done").build())
-                        .isError(false)
-                        .build();
-                }))
+                })
             );
         }
     }
@@ -312,6 +322,46 @@ class McpModernObservationRealHttpTest {
         @Bean
         ObservationRegistry observationRegistry() {
             return ObservationRegistry.create();
+        }
+    }
+
+    @Configuration
+    @EnableAutoConfiguration(exclude = {SecurityAutoConfiguration.class})
+    static class CustomToolRepositoryApp {
+        @Bean
+        RecordingObservationHandler recordingHandler() {
+            return new RecordingObservationHandler();
+        }
+
+        @Bean
+        ObservationRegistry observationRegistry(RecordingObservationHandler handler) {
+            ObservationRegistry registry = ObservationRegistry.create();
+            registry.observationConfig().observationHandler(handler);
+            return registry;
+        }
+
+        @Bean
+        McpSyncToolRepository customToolRepository(McpJsonMapper jsonMapper) {
+            McpSyncTool tool = McpSyncTool.of(
+                McpSchema.Tool.builder("custom_repo_ping", jsonMapper, "{\"type\":\"object\",\"properties\":{}}")
+                    .description("Tool served from host-replaced McpSyncToolRepository").build(),
+                (ctx, req) -> McpSyncResponse.result(
+                    McpSchema.CallToolResult.builder()
+                        .addContent(McpSchema.TextContent.builder("custom-repo-pong").build())
+                        .isError(false)
+                        .build())
+            );
+            return new McpSyncToolRepository() {
+                @Override
+                public ToolsPage list(McpRequestContext ctx, String cursor) {
+                    return ToolsPage.of(java.util.List.of(tool.definition()));
+                }
+
+                @Override
+                public McpSyncTool find(McpRequestContext ctx, String name) {
+                    return "custom_repo_ping".equals(name) ? tool : null;
+                }
+            };
         }
     }
 
@@ -991,6 +1041,139 @@ class McpModernObservationRealHttpTest {
             )) {
             assertThat(ctx.containsBean("mcpModernObservationFilterRegistration")).isFalse();
             assertThat(ctx.containsBean("mcpModernObservationToolCustomizer")).isFalse();
+        }
+    }
+
+    @Test
+    void realMcpRoutePreToolRejectionMidStreamDisconnectAndSubsequentRequestIsolation() throws Exception {
+        try (ConfigurableApplicationContext ctx = new SpringApplicationBuilder(ObservedStarterApp.class)
+            .run(
+                "--server.port=0",
+                "--mcp.modern.server.state.hmac-secret=" + SHARED_HMAC_SECRET
+            )) {
+            int port = ((ServletWebServerApplicationContext) ctx).getWebServer().getPort();
+            RecordingObservationHandler handler = ctx.getBean(RecordingObservationHandler.class);
+            StreamObservationGate gate = ctx.getBean(StreamObservationGate.class);
+            HttpClient http = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(5)).build();
+            ExecutorService readerPool = Executors.newSingleThreadExecutor();
+            try {
+                // 1. Pre-tool rejection on real /mcp (unknown tool -> 400): request observation stops, zero tool observation started
+                handler.reset();
+                String unknownToolReq = """
+                    {"jsonrpc":"2.0","id":201,"method":"tools/call","params":{"name":"does_not_exist","arguments":{},"_meta":{"io.modelcontextprotocol/protocolVersion":"%s","io.modelcontextprotocol/clientCapabilities":{}}}}
+                    """.formatted(PROTOCOL_VERSION);
+                HttpResponse<String> unknownResp = postMcp(http, port, PROTOCOL_VERSION, "tools/call", "does_not_exist", unknownToolReq);
+                assertThat(unknownResp.statusCode()).isEqualTo(400);
+                assertThat(handler.activeCount.get()).isZero();
+                assertThat(handler.startedCount.get()).isEqualTo(1);
+                assertThat(handler.stoppedCount.get()).isEqualTo(1);
+                assertThat(handler.completed).hasSize(1);
+                assertThat(handler.completed.get(0).name()).isEqualTo(McpModernObservationFilter.OBSERVATION_NAME);
+                assertThat(handler.completed.get(0).lowCardinalityTags())
+                    .containsEntry("http.status", "400")
+                    .containsEntry("outcome", "CLIENT_ERROR");
+
+                // 2. Real /mcp SSE mid-stream client disconnect while streaming tool is actively running behind latch
+                handler.reset();
+                String streamReq = """
+                    {"jsonrpc":"2.0","id":202,"method":"tools/call","params":{"name":"obs_stream","arguments":{},"_meta":{"io.modelcontextprotocol/protocolVersion":"%s","io.modelcontextprotocol/clientCapabilities":{},"progressToken":"disc-tok-1"}}}
+                    """.formatted(PROTOCOL_VERSION);
+                HttpRequest req = HttpRequest.newBuilder()
+                    .uri(URI.create("http://127.0.0.1:" + port + "/mcp"))
+                    .timeout(Duration.ofSeconds(10))
+                    .header("Content-Type", "application/json")
+                    .header("Accept", "text/event-stream, application/json")
+                    .header("MCP-Protocol-Version", PROTOCOL_VERSION)
+                    .header("Mcp-Method", "tools/call")
+                    .header("Mcp-Name", "obs_stream")
+                    .POST(HttpRequest.BodyPublishers.ofString(streamReq))
+                    .build();
+
+                HttpResponse<InputStream> streamResp = http.send(req, HttpResponse.BodyHandlers.ofInputStream());
+                assertThat(streamResp.statusCode()).isEqualTo(200);
+                BufferedReader reader = new BufferedReader(new InputStreamReader(streamResp.body(), StandardCharsets.UTF_8));
+                Future<Boolean> sawStep1 = readerPool.submit(() -> {
+                    String line;
+                    while ((line = reader.readLine()) != null) {
+                        if (line.contains("obs-step-1")) {
+                            return true;
+                        }
+                    }
+                    return false;
+                });
+                assertThat(gate.step1Sent.await(3, TimeUnit.SECONDS)).isTrue();
+                assertThat(sawStep1.get(3, TimeUnit.SECONDS)).isTrue();
+
+                // Both observations are active while streaming tool is blocked
+                assertThat(handler.startedCount.get()).isEqualTo(2);
+                assertThat(handler.activeCount.get()).isEqualTo(2);
+                assertThat(gate.bodyFinished.get()).isFalse();
+
+                // Abruptly drop client connection mid-stream, then release server gate so tool body exits
+                streamResp.body().close();
+                gate.allowStep2.countDown();
+
+                awaitStopped(handler, 2);
+                assertThat(gate.bodyFinished.get()).isTrue();
+                assertThat(handler.startedCount.get()).isEqualTo(2);
+                assertThat(handler.stoppedCount.get()).isEqualTo(2);
+                assertThat(handler.activeCount.get()).isZero();
+                RecordedObservation disconnectedToolObs = handler.completed.stream()
+                    .filter(o -> McpModernToolObservationCustomizer.OBSERVATION_NAME.equals(o.name()))
+                    .findFirst().orElseThrow();
+                assertThat(disconnectedToolObs.lowCardinalityTags())
+                    .containsEntry("mcp.tool.name", "obs_stream")
+                    .containsEntry("mcp.tool.mode", "streaming")
+                    .containsEntry("mcp.tool.outcome", "success");
+
+                // 3. Subsequent /mcp request is completely isolated with fresh parent-child linkage and zero leaks
+                handler.reset();
+                String followUpReq = """
+                    {"jsonrpc":"2.0","id":203,"method":"tools/call","params":{"name":"obs_ok","arguments":{},"_meta":{"io.modelcontextprotocol/protocolVersion":"%s","io.modelcontextprotocol/clientCapabilities":{}}}}
+                    """.formatted(PROTOCOL_VERSION);
+                HttpResponse<String> followUpResp = postMcp(http, port, PROTOCOL_VERSION, "tools/call", "obs_ok", followUpReq);
+                assertThat(followUpResp.statusCode()).isEqualTo(200);
+                assertThat(handler.startedCount.get()).isEqualTo(2);
+                assertThat(handler.stoppedCount.get()).isEqualTo(2);
+                assertThat(handler.activeCount.get()).isZero();
+                RecordedObservation followUpToolObs = handler.completed.stream()
+                    .filter(o -> McpModernToolObservationCustomizer.OBSERVATION_NAME.equals(o.name()))
+                    .findFirst().orElseThrow();
+                assertThat(followUpToolObs.parentName()).isEqualTo(McpModernObservationFilter.OBSERVATION_NAME);
+                assertThat(followUpToolObs.lowCardinalityTags())
+                    .containsEntry("mcp.tool.name", "obs_ok")
+                    .containsEntry("mcp.tool.outcome", "success");
+            } finally {
+                gate.allowStep2.countDown();
+                readerPool.shutdownNow();
+            }
+        }
+    }
+
+    @Test
+    void hostReplacedToolRepositoryPreservesRequestObservationWithoutStartupFailure() throws Exception {
+        try (ConfigurableApplicationContext ctx = new SpringApplicationBuilder(CustomToolRepositoryApp.class)
+            .run(
+                "--server.port=0",
+                "--mcp.modern.server.state.hmac-secret=" + SHARED_HMAC_SECRET
+            )) {
+            int port = ((ServletWebServerApplicationContext) ctx).getWebServer().getPort();
+            RecordingObservationHandler handler = ctx.getBean(RecordingObservationHandler.class);
+            HttpClient http = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(5)).build();
+
+            handler.reset();
+            String req = """
+                {"jsonrpc":"2.0","id":301,"method":"tools/call","params":{"name":"custom_repo_ping","arguments":{},"_meta":{"io.modelcontextprotocol/protocolVersion":"%s","io.modelcontextprotocol/clientCapabilities":{}}}}
+                """.formatted(PROTOCOL_VERSION);
+            HttpResponse<String> resp = postMcp(http, port, PROTOCOL_VERSION, "tools/call", "custom_repo_ping", req);
+            assertThat(resp.statusCode()).isEqualTo(200);
+            assertThat(resp.body()).contains("custom-repo-pong");
+            assertThat(handler.activeCount.get()).isZero();
+            assertThat(handler.completed).hasSize(1);
+            assertThat(handler.completed.get(0).name()).isEqualTo(McpModernObservationFilter.OBSERVATION_NAME);
+            assertThat(handler.completed.get(0).lowCardinalityTags())
+                .containsEntry("http.status", "200")
+                .containsEntry("outcome", "SUCCESS");
         }
     }
 }
