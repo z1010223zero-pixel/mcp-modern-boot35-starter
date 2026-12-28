@@ -197,3 +197,15 @@ M1 独立制品接入及两项原缺陷实质闭合；新增队列 P2 与上述�
 - DOT001–011 和 #1 原限定范围 VERIFIED，#1 closed。跨 OS 进程部署、实际适用 conformance、执行时权限撤销及业务幂等仍待验。M1/发布不据此判定通过。
 
 本轮仅维护独立审计文档。
+
+
+## 审核记录 016 · 2026-12-29 05:26（UTC+8）
+
+审核对象：[main@b682d99](https://github.com/z1010223zero-pixel/mcp-modern-boot35-starter/commit/b682d99f6852859f69bf6894a2f054fab43e4942)，完整 SHA `b682d99f6852859f69bf6894a2f054fab43e4942`；独立模型 GPT-6.2 Astra Ultra。向前2、落后0，5文件；基础保护与审计链核实。[精确 CI 52385471588/job162036460014](https://github.com/z1010223zero-pixel/mcp-modern-boot35-starter/actions/runs/52385471588/job/162036460014) checkout 一致，JDK17 A14+B1 9+Starter25+独立consumer3=51/51，零失败/跳过，Observation 5/5，BOM 2正9负及三模块五项依赖验证、独立制品消费保持通过。未本地重跑。
+
+- **DOT-012 · VERIFIED（Starter 自有观测边界）**：ObservationException:10–22 有界、无原始消息/因果链/堆栈的失败分类；ToolObservationCustomizer:66–75,86–94 与 ObservationFilter:137–165,183–196 向观测传递安全分类并保持业务异常语义。ObservationRealHttpTest:119–157,426–440,596–690 检查同步及流式失败的观测上下文、全部标签、异常对象与链、禁用时响应一致性。仅限此次 Starter 自有遥测，不等同于宿主日志、第三方观测处理器或实际导出器隐私保证。
+- **DOT-013 · VERIFIED（已测 Servlet 状态与终止契约）**：ObservationFilter:129–179,210–236 分离实际 HTTP 状态与终止原因。ObservationRealHttpTest:798–916 的真实 HTTP Servlet 故障对照分别检查提交前500、提交后200及首段 SSE、准确结束分类、恰好一次结束和零未完成观测；:405–413,918–948 提前结束控制用独立测试 Servlet 调用已包装工具，流体未执行并返回406，两条观测均结束、无遗留。此控制不是实际 SDK MCP 路由的提前取消或断线验证。
+- **Micrometer 实际 MCP 路由取消/异步生命周期 · 待验**：进一步用实际 /mcp HTTP、受控执行门闩及取消/断线，覆盖工具启动前、正在运行、流体尚未执行、跨线程移交，分别验证请求与工具观测关闭时点、计数及后续请求隔离。当前代码清理依赖请求生命周期关联；未证明跨线程全部路径或提前结束与实际工具运行结束一致，不宣称无遗留或实际错误。另保留无 Micrometer JAR、宿主替换工具仓库及真实导出器范围。
+- DOT001–011、#1 原限定范围维持 VERIFIED，#1 closed。DOT012/013 在上述范围闭合，跨 OS 进程部署、实际适用 conformance、执行时权限撤销与业务幂等仍待验，不据此批准 M1 或发布。
+
+本轮只维护独立审计文档。
