@@ -6,10 +6,12 @@ import io.modelcontextprotocol.modern.server.McpSyncResponse;
 import org.springframework.beans.factory.DisposableBean;
 
 import java.time.Duration;
+import java.util.List;
 import java.util.Objects;
 import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.Callable;
+import java.util.concurrent.CancellationException;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Future;
 import java.util.concurrent.RejectedExecutionException;
@@ -28,9 +30,12 @@ import java.util.concurrent.atomic.AtomicInteger;
  *   <li>Runs submitted work on a bounded {@link ThreadPoolExecutor} ({@code maxConcurrency}, {@code maxQueueCapacity});
  *       when saturated, rejects excess calls immediately with a sanitized {@value #STREAM_OVERLOADED_ERROR} result
  *       instead of spawning unbounded threads.</li>
- *   <li>Enforces an explicit waiting deadline and sends cooperative cancellation ({@code Future.cancel(true)}) on
- *       timeout. Note that cooperative interruption cannot forcibly terminate non-interruptible callbacks; an
- *       uncooperative callback continues occupying its bounded worker slot until it exits.</li>
+ *   <li>Enforces an explicit waiting deadline, sends cooperative cancellation ({@code Future.cancel(true)}), and
+ *       immediately removes cancelled queued tasks from the bounded work queue so expired work never executes and
+ *       does not hold queue capacity. Note that cooperative interruption cannot forcibly terminate non-interruptible
+ *       running callbacks; an uncooperative running callback continues occupying its bounded worker slot until it exits.</li>
+ *   <li>On {@link #destroy()}, explicitly cancels all drained never-started queued tasks so waiting callers unblock
+ *       immediately with {@value #STREAM_SHUTTING_DOWN_ERROR} instead of waiting for their full business deadline.</li>
  *   <li>Propagates the caller's Spring {@code SecurityContext} (when Spring Security is on the classpath) onto
  *       the worker thread and unconditionally clears {@code SecurityContextHolder} in {@code finally}.</li>
  * </ul>
@@ -40,6 +45,7 @@ public class McpSyncStreamingGuard implements DisposableBean {
     public static final String STREAM_TIMEOUT_ERROR = "STREAM_TIMEOUT: tool execution exceeded configured deadline";
     public static final String STREAM_OVERLOADED_ERROR = "STREAM_OVERLOADED: streaming worker pool capacity exceeded";
     public static final String STREAM_INTERRUPTED_ERROR = "STREAM_INTERRUPTED";
+    public static final String STREAM_SHUTTING_DOWN_ERROR = "STREAM_SHUTTING_DOWN: streaming guard is shutting down";
 
     private static final int DEFAULT_MAX_CONCURRENCY = 16;
     private static final int DEFAULT_MAX_QUEUE_CAPACITY = 0;
@@ -147,21 +153,31 @@ public class McpSyncStreamingGuard implements DisposableBean {
             future = executor.submit(() ->
                 McpModernSecurityContextSupport.runWithCapturedSecurityContextAndClear(capturedSecurityContext, work));
         } catch (RejectedExecutionException ex) {
-            return errorResult(STREAM_OVERLOADED_ERROR);
+            return errorResult(executor.isShutdown() ? STREAM_SHUTTING_DOWN_ERROR : STREAM_OVERLOADED_ERROR);
         }
 
         try {
             return future.get(effectiveTimeout.toMillis(), TimeUnit.MILLISECONDS);
         } catch (TimeoutException ex) {
             future.cancel(true);
+            removeQueuedTask(future);
             return errorResult(STREAM_TIMEOUT_ERROR);
         } catch (InterruptedException ex) {
             future.cancel(true);
+            removeQueuedTask(future);
             Thread.currentThread().interrupt();
             return errorResult(STREAM_INTERRUPTED_ERROR);
+        } catch (CancellationException ex) {
+            return errorResult(executor.isShutdown() ? STREAM_SHUTTING_DOWN_ERROR : STREAM_INTERRUPTED_ERROR);
         } catch (ExecutionException ex) {
             Throwable cause = ex.getCause() != null ? ex.getCause() : ex;
             return errorResult(errorMapper.mapError(cause));
+        }
+    }
+
+    private void removeQueuedTask(Future<?> future) {
+        if (future instanceof Runnable runnable) {
+            executor.remove(runnable);
         }
     }
 
@@ -188,6 +204,10 @@ public class McpSyncStreamingGuard implements DisposableBean {
         return executor.getActiveCount();
     }
 
+    public int getQueueSize() {
+        return executor.getQueue().size();
+    }
+
     public boolean isShutdown() {
         return executor.isShutdown();
     }
@@ -198,7 +218,12 @@ public class McpSyncStreamingGuard implements DisposableBean {
 
     @Override
     public void destroy() {
-        executor.shutdownNow();
+        List<Runnable> dropped = executor.shutdownNow();
+        for (Runnable task : dropped) {
+            if (task instanceof Future<?> future) {
+                future.cancel(false);
+            }
+        }
         try {
             executor.awaitTermination(shutdownGracePeriod.toMillis(), TimeUnit.MILLISECONDS);
         } catch (InterruptedException ex) {
