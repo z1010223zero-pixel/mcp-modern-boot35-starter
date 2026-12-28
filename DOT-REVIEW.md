@@ -185,3 +185,15 @@ M1 独立制品接入及两项原缺陷实质闭合；新增队列 P2 与上述�
 - DOT001–010 与容器合作式正常关停、MRTR 双独立上下文正向验证维持原范围；#1 closed，无新增具体 P1/P2。Micrometer、实际 conformance、跨 OS 进程部署、执行时授权撤销/业务幂等仍需验证，不自动发布。
 
 本轮仅维护独立审计文档。
+
+
+## 审核记录 015 · 2026-12-29 04:26（UTC+8）
+
+审核对象：[main@d082fd9](https://github.com/z1010223zero-pixel/mcp-modern-boot35-starter/commit/d082fd910d5735bd97979f7854af896f002fa7af)，完整 SHA `d082fd910d5735bd97979f7854af896f002fa7af`；独立模型 GPT-6.2 Astra Ultra。向前1、落后0，9文件；基础保护与审计链核实。[精确 CI 52369175034/job161980614376](https://github.com/z1010223zero-pixel/mcp-modern-boot35-starter/actions/runs/52369175034/job/161980614376) checkout 一致，JDK17 A14+B1 9+Starter23+独立consumer3=49/49，零失败/跳过，新增 Observation 3/3；BOM验证、独立制品消费保持通过。未本地重跑。
+
+- **Micrometer · PARTIAL**：ObservationRealHttpTest 的真实 HTTP 覆盖同步工具结果类别、请求/工具观测、正常 SSE 结束且各停止一次、观测关闭/无 Registry Bean/服务关闭；不是无 Micrometer JAR、实际业务导出器、全部异常与取消路径的验证。宿主自行替换工具仓库时的观测覆盖应另界定。
+- **DOT-012 · P1 · OPEN（遥测数据最小化验收）**：现有测试只能证明特定低基数标签的约束，尚未证明整个观测对象及失败路径的敏感信息边界。补同步及流式失败的合成数据全对象检查，保证传递给观测处理器的失败信息仅含安全分类，且不改变公开协议响应、业务错误语义；同时验证关闭开关。此为源码/测试范围审视，不代表实际生产泄露。
+- **DOT-013 · P2 · OPEN（SSE 终止与 HTTP 状态准确性）**：McpModernObservationFilter:112–134,155–160 的结束分类需要区分客户端已收到的响应状态与流终止原因；ObservationRealHttpTest:403–465 覆盖正常流结束，尚无提交响应前后超时/错误的对照。补真实 HTTP 故障测试，分别固定客户端状态、终止结果及观测恰好结束一次；覆盖未执行流体的提前取消，核实无未结束观测。本轮未观察实际错误指标。
+- DOT001–011 和 #1 原限定范围 VERIFIED，#1 closed。跨 OS 进程部署、实际适用 conformance、执行时权限撤销及业务幂等仍待验。M1/发布不据此判定通过。
+
+本轮仅维护独立审计文档。
