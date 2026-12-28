@@ -103,3 +103,14 @@ M0 尚不整体 Go：实际 SDK 客户端互通不等于完整 conformance；其
 - DOT-001 至 DOT-006 保持原 VERIFIED 范围；没有新增可证实 P0/P1/P2 回归。
 
 **仍不自动宣布 M0 整体通过或 Starter 可发布。** 复杂 schema、强制停机、实际多节点 HTTP MRTR/幂等、适用完整 conformance 尚缺独立验收；即使项目调整后续里程碑，也需单独确认相应 Go/No-Go。真实 SDK 互通与完整协议认证不同。
+
+## 审核记录 007 · 2026-12-28 19:27（UTC+8）
+
+审核对象：[main@6e0b7f8](https://github.com/z1010223zero-pixel/mcp-modern-boot35-starter/commit/6e0b7f8bb173e993523d87a4a01cedc29ace70d8)，完整 SHA `6e0b7f8bb173e993523d87a4a01cedc29ace70d8`；独立模型 GPT-6.2 Astra Ultra。相对前轮向前 2、落后 0，8 文件（4 测试/4 文档），生产代码未变；基础保护与审计链核实。[精确 CI 52282819991/job 161687008825](https://github.com/z1010223zero-pixel/mcp-modern-boot35-starter/actions/runs/52282819991/job/161687008825) 原始日志 checkout SHA 一致，JDK17，Host A 13/13（5 Day3+7 HTTP+1 SDK），Host B1 9/9（复杂 schema 1+原 HTTP6+错误1+重名启动1），无失败、错误或跳过。B2 仍为预期不兼容。自动 BOM 检查仅覆盖 Host A 的 Tomcat/Reactor/Jackson 三项；其他依赖/B1 提交树不算全量自动比对。未本地执行。
+
+- **DOT-006 · VERIFIED 扩展**：新增实际活跃 SSE 期间强制停机分支，日志明确 webServerGracefulShutdown 400ms 超时、有在途请求时中止 grace；源码断言 3500ms 内 context 关闭及新连接拒绝。不证明所有业务线程取消。
+- **DOT-004 · VERIFIED 扩展**：新增嵌套 record/enum/List/省略 optional 的 Spring AI 1.1.8 同进程原回调 schema 与真实 HTTP 完整树及调用结果；不等于独立旧宿主 golden/全部约束。
+- **DOT-005 · VERIFIED 扩展**：实际 Spring 启动日志证实第二 provider 的 createOrder 重名导致 bridgedToolRepository 创建失败，非仅工厂方法单测。
+- **#1 维持 closed**：独立 literal 预期和整个 raw envelope 的合成标记检查已补，原权限/事务行为回归保持。DOT-001/002/003 原验收维持；未发现新可证实产品缺陷，未重复评论。
+
+**M0 条件结论：Host A+B1 技术可行性 PoC 在已验范围通过。** 原完整门槛仍含真实多节点 HTTP MRTR、业务幂等及适用完整 conformance，尚未执行；修订后将其后置不等同原验收达成，未获维护者明确调整前不自动放行 M1/发布。M0_GO_NOGO_SUMMARY.md 中 B1 最后一项 CI pending 可改为已过（以上精确回执），仍应准确区分后续验收。B2 不能标作兼容共存。
