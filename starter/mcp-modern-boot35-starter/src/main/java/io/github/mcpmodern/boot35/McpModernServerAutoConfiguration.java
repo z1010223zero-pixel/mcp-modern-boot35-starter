@@ -228,6 +228,12 @@ public class McpModernServerAutoConfiguration {
             public boolean isRunning() {
                 return running.get();
             }
+
+            @Override
+            public int getPhase() {
+                // Stop AFTER WebServerGracefulShutdownLifecycle (DEFAULT_PHASE - 1024) drains Tomcat
+                return 0;
+            }
         };
     }
 }
