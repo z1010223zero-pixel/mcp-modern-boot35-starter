@@ -56,9 +56,23 @@ jobs:
           grep -q "io/modelcontextprotocol/json/jackson/JacksonMcpJsonMapper" target/b2-probe.log
           echo "Verified expected Path B2 conflict (NoClassDefFoundError: JacksonMcpJsonMapper)"
 
-      - name: M1 Starter - Run real HTTP, startup guard & Spring AI bridge tests + verify Boot 3.5.16 BOM integrity
+      - name: M1 Starter - Run real HTTP, startup guard & Spring AI bridge tests + install JAR & verify Boot 3.5.16 BOM integrity
         working-directory: starter/mcp-modern-boot35-starter
+        run: |
+          mvn -B install
+          mvn -B dependency:tree -DoutputFile=target/ci-dep-tree.txt
+          python3 ../../scripts/verify_bom_versions.py target/ci-dep-tree.txt
+
+      - name: M1 Consumer Smoke - Verify packaged starter JAR without optional Spring Security / Spring AI
+        working-directory: starter/mcp-modern-boot35-consumer-smoke
         run: |
           mvn -B test
           mvn -B dependency:tree -DoutputFile=target/ci-dep-tree.txt
-          python3 ../../scripts/verify_bom_versions.py target/ci-dep-tree.txt
+          if grep -Eq "spring-security|spring-ai" target/ci-dep-tree.txt; then
+            echo "ERROR: Optional Spring Security or Spring AI leaked into minimal consumer classpath"
+            exit 1
+          fi
+          grep -q "org.apache.tomcat.embed:tomcat-embed-core:jar:10.1.55:compile" target/ci-dep-tree.txt
+          grep -q "org.springframework:spring-webmvc:jar:6.2.19:compile" target/ci-dep-tree.txt
+          grep -q "io.projectreactor:reactor-core:jar:3.7.19:compile" target/ci-dep-tree.txt
+          grep -q "com.fasterxml.jackson.core:jackson-databind:jar:2.21.4:compile" target/ci-dep-tree.txt
