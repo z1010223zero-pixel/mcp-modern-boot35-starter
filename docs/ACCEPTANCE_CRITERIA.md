@@ -16,12 +16,12 @@
 - [x] `tools/call` (SSE progress) returns `200` with `text/event-stream`, proving real-time incremental delivery of `step-1` progress frame while server task is gate-blocked before `step-2` and final JSON-RPC result on Tomcat `10.1.55`.
 - [x] Domain/business failure returns HTTP `200` with `result.isError=true` (no `error` field); unknown tool returns HTTP `400` with strict integral JSON-RPC protocol error code `-32602` (no `result` field).
 - [x] Abrupt client disconnect mid-SSE (with bounded 2s frame read, exact `progressToken`/`step-1` check, and active-before-disconnect proof) does not hang the server; subsequent requests succeed and the disconnected server task finishes cleanly within its bounded timeout.
-- [x] Explicit graceful shutdown test (`server.shutdown=graceful`) with an active in-flight SSE request during container stop completes `step-2` + final JSON-RPC result and exits cleanly (`HostADay3VerificationTest`).
+- [x] Explicit graceful shutdown test (`server.shutdown=graceful`) with an active in-flight SSE request during container stop uses per-frame bounded deadlines, an observable Tomcat drain barrier (new HTTP requests rejected while active SSE waits), and a stalled-stream `TimeoutException` negative self-check (`HostADay3VerificationTest`, `DOT-006`).
 - [x] Official Modern MCP Java SDK client (`McpClient.sync` + `HttpClientMcpTransport`) end-to-end interoperability verified against embedded Tomcat `10.1.55` (`discover`, `listTools`, JSON `tools/call`, real-time SSE progress callback, business error, and protocol error in `HostAModernClientInteropTest`).
 
 ### Host B (`poc/host-b-spring-ai-11`)
 - [x] Existing Spring AI `1.1.8` `@Tool` / `ToolCallback` exposed via MCP `2026-07-28` without modifying business method code (`OrderToolService`).
-- [x] Exact structural JSON Schema equality (`type`, `properties`, `required`) and `description` preserved against the original Spring AI `1.1.8` `ToolCallback` baseline, with exact exposed tool set verified (`DOT-004`).
+- [x] Full `JsonNode` tree JSON Schema equality (capturing top-level attributes such as `additionalProperties`) and `description` preserved against the fixed original Spring AI `1.1.8` `ToolCallback` baseline, with a negative top-level mutation test and exact exposed tool set verified (`DOT-004`).
 - [x] Fail-fast startup detection (`IllegalStateException`) when multiple `ToolCallbackProvider`s declare duplicate tool names (`DOT-005`).
 - [x] Spring AOP `@PreAuthorize` enforced at execution time (unauthorized `bob` blocked with `ACCESS_DENIED`, authorized `alice` succeeds) and `@Transactional` commit + rollback verified against H2 database.
 - [x] Reproducible Path B2 conflict probe (`mvn -B -Plegacy-mcp-coexistence test` in `poc/host-b-spring-ai-11`) verified to reproduce `NoClassDefFoundError: io/modelcontextprotocol/json/jackson/JacksonMcpJsonMapper` against `spring-ai-starter-mcp-server-webmvc:1.1.8`.

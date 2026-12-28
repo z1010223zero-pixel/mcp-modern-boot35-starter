@@ -11,11 +11,16 @@ import io.modelcontextprotocol.modern.server.McpRequestContext;
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.builder.SpringApplicationBuilder;
 import org.springframework.boot.web.servlet.context.ServletWebServerApplicationContext;
+import org.springframework.context.ApplicationListener;
 import org.springframework.context.ConfigurableApplicationContext;
+import org.springframework.context.event.ContextClosedEvent;
 
 import java.io.BufferedReader;
+import java.io.IOException;
 import java.io.InputStream;
 import java.io.InputStreamReader;
+import java.io.PipedInputStream;
+import java.io.PipedOutputStream;
 import java.lang.reflect.Constructor;
 import java.net.URI;
 import java.net.http.HttpClient;
@@ -31,20 +36,25 @@ import java.time.ZoneOffset;
 import java.util.Base64;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicReference;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 /**
  * M0 Day 3 verification suite:
  * 1. Explicit shared-key HmacRequestStateCodec boundaries (cross-instance resume, wrong key,
  *    tampering, TTL expiry, principal+tenant binding, and honest non-confidentiality check).
  *    Note: HmacRequestStateCodec.open(...) returns null on verification failure.
- * 2. Real graceful shutdown of embedded Tomcat 10.1 while an SSE request is actively in-flight.
+ * 2. Real graceful shutdown of embedded Tomcat 10.1 while an SSE request is actively in-flight,
+ *    using bounded per-frame deadlines and an observable Tomcat drain barrier (no blind sleep).
+ * 3. Negative self-check proving bounded SSE reader fails fast with TimeoutException on stalled stream.
  */
 class HostADay3VerificationTest {
 
@@ -185,7 +195,11 @@ class HostADay3VerificationTest {
             )
             .run();
 
-        ExecutorService exec = Executors.newFixedThreadPool(2);
+        CountDownLatch contextClosedPublished = new CountDownLatch(1);
+        ctx.addApplicationListener((ApplicationListener<ContextClosedEvent>) event -> contextClosedPublished.countDown());
+
+        ExecutorService shutdownExec = Executors.newSingleThreadExecutor();
+        ExecutorService readerExec = Executors.newSingleThreadExecutor();
         String taskId = "shutdown-" + UUID.randomUUID();
         HostAApplication.StreamGateRegistry gates = ctx.getBean(HostAApplication.StreamGateRegistry.class);
         ObjectMapper objectMapper = ctx.getBean(ObjectMapper.class);
@@ -196,7 +210,7 @@ class HostADay3VerificationTest {
             HttpClient http = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(5)).build();
             String basic = "Basic " + Base64.getEncoder().encodeToString("alice:secret".getBytes(StandardCharsets.UTF_8));
             String body = """
-                {"jsonrpc":"2.0","id":99,"method":"tools/call","params":{"name":"stream_gated","arguments":{"taskId":"%s","maxWaitMs":3000},"_meta":{"io.modelcontextprotocol/protocolVersion":"%s","io.modelcontextprotocol/clientCapabilities":{},"progressToken":"tok-%s"}}}
+                {"jsonrpc":"2.0","id":99,"method":"tools/call","params":{"name":"stream_gated","arguments":{"taskId":"%s","maxWaitMs":4000},"_meta":{"io.modelcontextprotocol/protocolVersion":"%s","io.modelcontextprotocol/clientCapabilities":{},"progressToken":"tok-%s"}}}
                 """.formatted(taskId, PROTOCOL_VERSION, taskId);
 
             HttpRequest req = HttpRequest.newBuilder()
@@ -216,37 +230,52 @@ class HostADay3VerificationTest {
             assertThat(resp.headers().firstValue("Content-Type").orElse("")).contains("text/event-stream");
 
             try (BufferedReader reader = new BufferedReader(new InputStreamReader(resp.body(), StandardCharsets.UTF_8))) {
-                // Confirm step-1 frame arrived and server task is actively in-flight
-                String firstData = readNextDataLine(reader);
+                // 1. Bounded read confirms step-1 frame arrived and server task is actively blocked in-flight
+                String firstData = readNextDataLineBounded(readerExec, reader, 3000);
                 assertThat(firstData).isNotNull();
                 JsonNode p1 = objectMapper.readTree(firstData);
                 assertThat(p1.path("method").asText()).isEqualTo("notifications/progress");
+                assertThat(p1.path("params").path("progressToken").asText()).isEqualTo("tok-" + taskId);
                 assertThat(p1.path("params").path("message").asText()).isEqualTo("step-1:" + taskId);
                 assertThat(gates.awaitCompleted(taskId, 50)).isFalse();
 
-                // Initiate graceful shutdown asynchronously while SSE stream is open and blocked
-                Future<?> shutdownFuture = exec.submit(ctx::close);
-                // Give Tomcat graceful shutdown phase a moment to begin draining
-                Thread.sleep(200);
-                // Release the in-flight task so it can finish cleanly
+                // 2. Initiate graceful shutdown asynchronously while SSE stream is open and blocked
+                Future<?> shutdownFuture = shutdownExec.submit(ctx::close);
+
+                // 3. Deterministic drain barrier (DOT-006): wait for ContextClosedEvent AND verify Tomcat
+                // has entered graceful drain (new requests rejected with 503 / IOException)
+                assertThat(contextClosedPublished.await(3, TimeUnit.SECONDS)).isTrue();
+                boolean newRequestsRejected = awaitDrainBarrierRejectsNewRequests(port, basic, 3000);
+                assertThat(newRequestsRejected)
+                    .as("Tomcat graceful shutdown must reject new HTTP requests while draining active SSE")
+                    .isTrue();
+
+                // Deterministic proof: shutdown is STILL waiting on our active SSE stream (not completed prematurely)
+                assertThat(shutdownFuture.isDone()).isFalse();
+                assertThat(gates.awaitCompleted(taskId, 50)).isFalse();
+
+                // 4. Release the in-flight task so it can finish cleanly during graceful drain
                 gates.allowFinish(taskId);
 
-                // Verify client actually receives step-2 and final JSON-RPC result before connection closes
-                String secondData = readNextDataLine(reader);
+                // 5. Bounded per-frame reads verify step-2 and strict final JSON-RPC result before close
+                String secondData = readNextDataLineBounded(readerExec, reader, 3000);
                 assertThat(secondData).isNotNull();
                 JsonNode p2 = objectMapper.readTree(secondData);
                 assertThat(p2.path("method").asText()).isEqualTo("notifications/progress");
+                assertThat(p2.path("params").path("progressToken").asText()).isEqualTo("tok-" + taskId);
                 assertThat(p2.path("params").path("message").asText()).isEqualTo("step-2:" + taskId);
 
-                String finalData = readNextDataLine(reader);
+                String finalData = readNextDataLineBounded(readerExec, reader, 3000);
                 assertThat(finalData).isNotNull();
                 JsonNode finalNode = objectMapper.readTree(finalData);
-                assertThat(finalNode.path("id").asInt()).isEqualTo(99);
+                assertThat(finalNode.get("id").isIntegralNumber()).isTrue();
+                assertThat(finalNode.get("id").intValue()).isEqualTo(99);
+                assertThat(finalNode.has("error")).isFalse();
                 assertThat(finalNode.path("result").path("isError").asBoolean()).isFalse();
                 assertThat(finalNode.path("result").path("content").get(0).path("text").asText())
                     .isEqualTo("done:" + taskId);
 
-                // Context close must finish cleanly without hanging beyond timeout-per-shutdown-phase
+                // 6. Context close must finish cleanly once the active SSE stream drains
                 shutdownFuture.get(8, TimeUnit.SECONDS);
                 assertThat(gates.awaitCompleted(taskId, 2000)).isTrue();
             }
@@ -255,7 +284,67 @@ class HostADay3VerificationTest {
             if (ctx.isActive()) {
                 ctx.close();
             }
-            exec.shutdownNow();
+            shutdownExec.shutdownNow();
+            readerExec.shutdownNow();
+        }
+    }
+
+    @Test
+    void test3_boundedSseReaderFailsFastOnStalledStream() throws Exception {
+        // DOT-006 negative self-check: a stalled SSE stream with no data frame must fail with TimeoutException
+        ExecutorService readerExec = Executors.newSingleThreadExecutor();
+        try (PipedOutputStream out = new PipedOutputStream();
+             PipedInputStream in = new PipedInputStream(out);
+             BufferedReader reader = new BufferedReader(new InputStreamReader(in, StandardCharsets.UTF_8))) {
+            out.write(": keep-alive comment without data frame\n".getBytes(StandardCharsets.UTF_8));
+            out.flush();
+
+            assertThatThrownBy(() -> readNextDataLineBounded(readerExec, reader, 150))
+                .isInstanceOf(TimeoutException.class);
+        } finally {
+            readerExec.shutdownNow();
+        }
+    }
+
+    private static boolean awaitDrainBarrierRejectsNewRequests(int port, String basicAuth, long maxWaitMs) throws InterruptedException {
+        HttpClient probeClient = HttpClient.newBuilder().connectTimeout(Duration.ofMillis(300)).build();
+        String probeBody = """
+            {"jsonrpc":"2.0","id":777,"method":"server/discover","params":{"_meta":{"io.modelcontextprotocol/protocolVersion":"%s","io.modelcontextprotocol/clientCapabilities":{}}}}
+            """.formatted(PROTOCOL_VERSION);
+        HttpRequest probeReq = HttpRequest.newBuilder()
+            .uri(URI.create("http://127.0.0.1:" + port + "/mcp"))
+            .timeout(Duration.ofMillis(500))
+            .header("Content-Type", "application/json")
+            .header("Accept", "application/json")
+            .header("MCP-Protocol-Version", PROTOCOL_VERSION)
+            .header("Mcp-Method", "server/discover")
+            .header("Authorization", basicAuth)
+            .POST(HttpRequest.BodyPublishers.ofString(probeBody))
+            .build();
+
+        long deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(maxWaitMs);
+        while (System.nanoTime() < deadline) {
+            try {
+                HttpResponse<String> probeResp = probeClient.send(probeReq, HttpResponse.BodyHandlers.ofString());
+                if (probeResp.statusCode() == 503) {
+                    return true;
+                }
+            } catch (IOException e) {
+                // Connector paused / refusing new connections during graceful drain
+                return true;
+            }
+            TimeUnit.MILLISECONDS.sleep(25);
+        }
+        return false;
+    }
+
+    private static String readNextDataLineBounded(ExecutorService readerExec, BufferedReader reader, long timeoutMs) throws Exception {
+        Future<String> f = readerExec.submit(() -> readNextDataLine(reader));
+        try {
+            return f.get(timeoutMs, TimeUnit.MILLISECONDS);
+        } catch (TimeoutException e) {
+            f.cancel(true);
+            throw e;
         }
     }
 
