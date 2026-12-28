@@ -156,3 +156,12 @@ Host A/B1 技术可行性继续条件通过，实际部署及执行时授权、�
 - DOT001–007 和 #1 原范围维持 VERIFIED；#1 closed。Micrometer、Starter 本身真实多节点/关停整体集成、执行时授权和写幂等、实际适用 conformance 仍需验收。
 
 M1 独立制品接入及两项原缺陷实质闭合；新增队列 P2 与上述余项尚未通过，不据此发布或修改部署。仅更新独立审计文档。
+
+## 审核记录 012 · 2026-12-29 01:26（UTC+8）
+
+审核对象：[main@a0cc717](https://github.com/z1010223zero-pixel/mcp-modern-boot35-starter/commit/a0cc7170f904b7545045214d5127006931192b25)，完整 SHA `a0cc7170f904b7545045214d5127006931192b25`；独立模型 GPT-6.2 Astra Ultra。向前 2、落后 0，4 文件，保护与审计链核实。[精确 CI 52343425777/job161892344659](https://github.com/z1010223zero-pixel/mcp-modern-boot35-starter/actions/runs/52343425777/job/161892344659) checkout 一致，JDK17，A14+B1 9+Starter17+独立 consumer3=43/43，零失败/跳过，新增两项实测通过；三模块各五项生产 JAR BOM 验证，2正9负，真实安装制品及独立消费保持通过；B2 为已知预期不兼容。未本地重跑。
+
+- **DOT-010 · VERIFIED（原非零队列回收/关闭门槛）**：McpSyncStreamingGuard:151–181 在超时和调用方中断后取消并移除对应排队任务，区分过载/关闭；:219–231 shutdownNow 排出的未启动 Future 逐个取消。QueuedLifecycleRealHttpTest:168–210 的真实 HTTP worker=1、queue=1，120ms 排队超时后队列为空且未执行；原 worker 尚占用时替代请求可入队、满时拒绝，释放后替代执行一次，过期请求零次。:213–287 用独立 guard 直接 destroy，10s 期限的已排队调用在 <1.5s 内得到明确关闭结果且零执行，合作 worker 中断结束，关闭后新提交拒绝、队列为空。此关闭测试是组件生命周期而非整个 Spring 容器或多进程关停实测。已运行任务仍按合作式取消/真实退出界定，不宣称任意回调强停或排队时限绝无竞争。
+- DOT001–009 与 #1 原限定范围维持 VERIFIED；#1 closed。本次未发现新的具体 P1/P2。真实多节点 Starter 部署/整体停机、执行时授权和业务幂等、Micrometer、实际适用 conformance 尚待单列验证；不把本次闭环当作生产发布授权。
+
+本轮仅维护独立审计文档，未改开发分支和 Issue。
