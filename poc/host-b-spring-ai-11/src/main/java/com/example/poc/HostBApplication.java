@@ -37,9 +37,12 @@ import org.springframework.security.core.userdetails.UserDetailsService;
 import org.springframework.security.provisioning.InMemoryUserDetailsManager;
 import org.springframework.security.web.SecurityFilterChain;
 
+import java.util.Collections;
+import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 @SpringBootApplication
@@ -47,6 +50,21 @@ import java.util.concurrent.atomic.AtomicBoolean;
 public class HostBApplication {
 
     private static final String SECURITY_CONTEXT_KEY = "spring.security.context";
+
+    static final String PUBLIC_ACCESS_DENIED = "ACCESS_DENIED";
+    static final String PUBLIC_INTERNAL_TOOL_ERROR = "TOOL_ERROR: internal execution failure";
+    static final String PUBLIC_BUSINESS_ERROR_PREFIX = "BUSINESS_ERROR: ";
+
+    /**
+     * Explicitly allowlisted business exception whose message is safe to expose to MCP callers.
+     * Any exception not in the allowlist (and not an AccessDeniedException) is sanitized to
+     * {@link #PUBLIC_INTERNAL_TOOL_ERROR} so internal details never leak over the wire.
+     */
+    public static class PublicBusinessException extends RuntimeException {
+        public PublicBusinessException(String publicMessage) {
+            super(publicMessage);
+        }
+    }
 
     public static void main(String[] args) {
         SpringApplication.run(HostBApplication.class, args);
@@ -96,7 +114,8 @@ public class HostBApplication {
     /**
      * Minimal Path B1 bridge: adapts Spring AI 1.1.x ToolCallbacks to MCP 2026-07-28 McpSyncTool,
      * preserving inputSchema, AOP proxies (@Transactional / @PreAuthorize), and SecurityContext propagation.
-     * Fails fast at startup on duplicate tool names across providers (DOT-005).
+     * Fails fast at startup on duplicate tool names across providers (DOT-005) and maps exceptions
+     * through a stable, sanitized public error contract (Issue #1).
      */
     @Bean
     McpSyncToolRepository bridgedToolRepository(
@@ -110,6 +129,14 @@ public class HostBApplication {
             List<ToolCallbackProvider> providers,
             McpJsonMapper jsonMapper,
             ObjectMapper objectMapper) {
+        return buildBridgedToolRepository(providers, jsonMapper, objectMapper, Set.of(PublicBusinessException.class));
+    }
+
+    static McpSyncToolRepository buildBridgedToolRepository(
+            List<ToolCallbackProvider> providers,
+            McpJsonMapper jsonMapper,
+            ObjectMapper objectMapper,
+            Set<Class<? extends Throwable>> publicBusinessExceptionTypes) {
         Map<String, McpSyncTool> tools = new LinkedHashMap<>();
         for (ToolCallbackProvider provider : providers) {
             for (ToolCallback callback : provider.getToolCallbacks()) {
@@ -138,21 +165,10 @@ public class HostBApplication {
                             .addContent(McpSchema.TextContent.builder(result != null ? result : "").build())
                             .isError(false)
                             .build());
-                    } catch (AccessDeniedException ade) {
-                        return McpSyncResponse.result(McpSchema.CallToolResult.builder()
-                            .addContent(McpSchema.TextContent.builder("ACCESS_DENIED: " + ade.getMessage()).build())
-                            .isError(true)
-                            .build());
                     } catch (Exception ex) {
-                        Throwable cause = ex.getCause() != null ? ex.getCause() : ex;
-                        if (cause instanceof AccessDeniedException ade) {
-                            return McpSyncResponse.result(McpSchema.CallToolResult.builder()
-                                .addContent(McpSchema.TextContent.builder("ACCESS_DENIED: " + ade.getMessage()).build())
-                                .isError(true)
-                                .build());
-                        }
+                        String publicMessage = mapPublicErrorMessage(ex, publicBusinessExceptionTypes);
                         return McpSyncResponse.result(McpSchema.CallToolResult.builder()
-                            .addContent(McpSchema.TextContent.builder("TOOL_ERROR: " + cause.getMessage()).build())
+                            .addContent(McpSchema.TextContent.builder(publicMessage).build())
                             .isError(true)
                             .build());
                     } finally {
@@ -174,6 +190,46 @@ public class HostBApplication {
                 return tools.get(name);
             }
         };
+    }
+
+    /**
+     * Walks the full cause chain (cycle-safe) to map tool execution failures to a stable public contract:
+     * 1. Any AccessDeniedException in the chain -> {@link #PUBLIC_ACCESS_DENIED}
+     * 2. Any explicitly allowlisted business exception in the chain -> "BUSINESS_ERROR: <message>"
+     * 3. Everything else -> sanitized {@link #PUBLIC_INTERNAL_TOOL_ERROR} (no internal detail leakage)
+     */
+    static String mapPublicErrorMessage(Throwable ex, Set<Class<? extends Throwable>> publicBusinessExceptionTypes) {
+        Set<Throwable> visited = Collections.newSetFromMap(new IdentityHashMap<>());
+        Throwable businessMatch = null;
+        Throwable current = ex;
+        while (current != null && visited.add(current)) {
+            if (current instanceof AccessDeniedException) {
+                return PUBLIC_ACCESS_DENIED;
+            }
+            if (businessMatch == null && isAllowlistedBusinessException(current, publicBusinessExceptionTypes)) {
+                businessMatch = current;
+            }
+            current = current.getCause();
+        }
+        if (businessMatch != null) {
+            String msg = businessMatch.getMessage();
+            return PUBLIC_BUSINESS_ERROR_PREFIX + (msg != null && !msg.isBlank() ? msg : "business rule rejected");
+        }
+        return PUBLIC_INTERNAL_TOOL_ERROR;
+    }
+
+    private static boolean isAllowlistedBusinessException(
+            Throwable candidate,
+            Set<Class<? extends Throwable>> allowlist) {
+        if (allowlist == null || allowlist.isEmpty()) {
+            return false;
+        }
+        for (Class<? extends Throwable> allowed : allowlist) {
+            if (allowed.isInstance(candidate)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     @Bean

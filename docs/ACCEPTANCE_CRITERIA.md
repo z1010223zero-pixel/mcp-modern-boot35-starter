@@ -23,7 +23,7 @@
 - [x] Existing Spring AI `1.1.8` `@Tool` / `ToolCallback` exposed via MCP `2026-07-28` without modifying business method code (`OrderToolService`).
 - [x] Full `JsonNode` tree JSON Schema equality (capturing top-level attributes such as `additionalProperties`) and `description` preserved against the fixed original Spring AI `1.1.8` `ToolCallback` baseline, with a negative top-level mutation test and exact exposed tool set verified (`DOT-004`).
 - [x] Fail-fast startup detection (`IllegalStateException`) when multiple `ToolCallbackProvider`s declare duplicate tool names (`DOT-005`).
-- [x] Spring AOP `@PreAuthorize` enforced at execution time (unauthorized `bob` blocked with `ACCESS_DENIED`, authorized `alice` succeeds) and `@Transactional` commit + rollback verified against H2 database.
+- [x] Spring AOP `@PreAuthorize` enforced at execution time (unauthorized `bob` blocked with stable `ACCESS_DENIED`, authorized `alice` succeeds) and `@Transactional` commit + rollback verified against H2 database without leaking internal exception messages (`HostBRealHttpIntegrationTest`, `HostBErrorContractHttpTest`, Issue `#1`).
 - [x] Reproducible Path B2 conflict probe (`mvn -B -Plegacy-mcp-coexistence test` in `poc/host-b-spring-ai-11`) verified to reproduce `NoClassDefFoundError: io/modelcontextprotocol/json/jackson/JacksonMcpJsonMapper` against `spring-ai-starter-mcp-server-webmvc:1.1.8`.
 
 ### M0 Day 3 (Security & Go/No-Go)

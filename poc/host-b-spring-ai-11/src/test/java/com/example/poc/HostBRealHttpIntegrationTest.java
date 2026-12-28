@@ -146,7 +146,7 @@ class HostBRealHttpIntegrationTest {
     void test2_preAuthorizeEnforcedForUnauthorizedUserAndAllowedForAuthorizedUser() throws Exception {
         String call = "{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"tools/call\",\"params\":{\"name\":\"lookupOrder\",\"arguments\":{\"orderId\":\"ORD-100\"}," + META + "}}";
 
-        // Negative test: bob lacks ROLE_ORDER_READ -> @PreAuthorize must block execution
+        // Negative test: bob lacks ROLE_ORDER_READ -> @PreAuthorize must block execution with stable public contract
         HttpResponse<String> bobResp = postMcp("tools/call", "lookupOrder", call, "bob", "secret");
         assertThat(bobResp.statusCode()).isEqualTo(200);
         JsonNode bobRoot = objectMapper.readTree(bobResp.body());
@@ -154,7 +154,8 @@ class HostBRealHttpIntegrationTest {
         assertThat(bobRoot.get("id").intValue()).isEqualTo(2);
         assertThat(bobRoot.has("error")).isFalse();
         assertThat(bobRoot.path("result").path("isError").asBoolean()).isTrue();
-        assertThat(bobRoot.path("result").path("content").get(0).path("text").asText()).contains("ACCESS_DENIED");
+        assertThat(bobRoot.path("result").path("content").get(0).path("text").asText())
+            .isEqualTo(HostBApplication.PUBLIC_ACCESS_DENIED);
 
         // Positive test: alice has ROLE_ORDER_READ -> succeeds with caller=alice
         String callAlice = "{\"jsonrpc\":\"2.0\",\"id\":3,\"method\":\"tools/call\",\"params\":{\"name\":\"lookupOrder\",\"arguments\":{\"orderId\":\"ORD-100\"}," + META + "}}";
@@ -171,15 +172,18 @@ class HostBRealHttpIntegrationTest {
     @Test
     void test3_transactionalCommitAndRollbackPreservedThroughAopProxy() throws Exception {
         // 1. Rollback case: failAfterInsert=true must roll back DB insert via @Transactional AOP proxy
+        //    and return sanitized public error contract (never leaking internal IllegalStateException text).
         String failCall = "{\"jsonrpc\":\"2.0\",\"id\":4,\"method\":\"tools/call\",\"params\":{\"name\":\"createOrder\",\"arguments\":{\"orderId\":\"ORD-ROLLBACK\",\"failAfterInsert\":true}," + META + "}}";
         HttpResponse<String> failResp = postMcp("tools/call", "createOrder", failCall, "alice", "secret");
         assertThat(failResp.statusCode()).isEqualTo(200);
         JsonNode failRoot = objectMapper.readTree(failResp.body());
         assertThat(failRoot.get("id").isIntegralNumber()).isTrue();
         assertThat(failRoot.get("id").intValue()).isEqualTo(4);
+        assertThat(failRoot.has("error")).isFalse();
         assertThat(failRoot.path("result").path("isError").asBoolean()).isTrue();
-        assertThat(failRoot.path("result").path("content").get(0).path("text").asText())
-            .contains("Simulated downstream failure");
+        String publicErrorText = failRoot.path("result").path("content").get(0).path("text").asText();
+        assertThat(publicErrorText).isEqualTo(HostBApplication.PUBLIC_INTERNAL_TOOL_ERROR);
+        assertThat(publicErrorText).doesNotContain("Simulated downstream failure");
 
         Integer rolledBackCount = jdbcTemplate.queryForObject(
             "SELECT COUNT(*) FROM demo_orders WHERE order_id = 'ORD-ROLLBACK'", Integer.class);
