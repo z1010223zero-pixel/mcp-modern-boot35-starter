@@ -13,9 +13,12 @@ import java.util.concurrent.atomic.AtomicBoolean;
  * with a Micrometer {@link Observation} ({@value #OBSERVATION_NAME}).
  *
  * <p>Records strictly bounded low-cardinality tags ({@code mcp.tool.name}, {@code mcp.tool.mode},
- * {@code mcp.tool.outcome}) without ever capturing tool arguments, principals, {@code requestState},
- * or response payloads. For {@link McpSyncResponse.Streaming} tools, keeps the observation open
- * across the asynchronous streaming callback and stops it exactly once when streaming completes.</p>
+ * {@code mcp.tool.outcome}) and sanitized error categories without ever capturing tool arguments,
+ * principals, {@code requestState}, raw exception messages, or response payloads. For
+ * {@link McpSyncResponse.Streaming} tools, keeps the observation open across the asynchronous
+ * streaming callback, stops it exactly once on completion or error, and registers an unfinished-stream
+ * cleanup hook with {@link McpModernObservationFilter} so early cancellation before the streaming body
+ * executes never leaks an active observation.</p>
  */
 public class McpModernToolObservationCustomizer implements McpModernToolCustomizer {
 
@@ -43,6 +46,13 @@ public class McpModernToolObservationCustomizer implements McpModernToolCustomiz
                 if (response instanceof McpSyncResponse.Streaming<McpSchema.CallToolOutcome> streaming) {
                     McpSyncResponse.Body<McpSchema.CallToolOutcome> delegateBody = streaming.body();
                     AtomicBoolean stopped = new AtomicBoolean(false);
+                    McpModernObservationFilter.registerUnfinishedStreamCleanup(() -> {
+                        if (stopped.compareAndSet(false, true)) {
+                            observation.lowCardinalityKeyValue("mcp.tool.mode", "streaming");
+                            observation.lowCardinalityKeyValue("mcp.tool.outcome", "cancelled");
+                            observation.stop();
+                        }
+                    });
                     handedOffToStream = true;
                     return McpSyncResponse.streaming(notifier -> {
                         try (Observation.Scope streamScope = observation.openScope()) {
@@ -57,7 +67,8 @@ public class McpModernToolObservationCustomizer implements McpModernToolCustomiz
                             if (stopped.compareAndSet(false, true)) {
                                 observation.lowCardinalityKeyValue("mcp.tool.mode", "streaming");
                                 observation.lowCardinalityKeyValue("mcp.tool.outcome", "exception");
-                                observation.error(ex);
+                                observation.error(McpModernObservationException.of(
+                                    McpModernObservationException.CATEGORY_STREAMING_TOOL));
                                 observation.stop();
                             }
                             throw ex;
@@ -75,7 +86,8 @@ public class McpModernToolObservationCustomizer implements McpModernToolCustomiz
             } catch (Throwable ex) {
                 observation.lowCardinalityKeyValue("mcp.tool.mode", "sync");
                 observation.lowCardinalityKeyValue("mcp.tool.outcome", "exception");
-                observation.error(ex);
+                observation.error(McpModernObservationException.of(
+                    McpModernObservationException.CATEGORY_TOOL_EXECUTION));
                 throw ex;
             } finally {
                 if (!handedOffToStream) {
