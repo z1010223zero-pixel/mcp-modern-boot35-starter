@@ -2,15 +2,20 @@ package io.github.mcpmodern.boot35;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import io.modelcontextprotocol.json.McpJsonMapper;
+import io.modelcontextprotocol.json.jackson2.JacksonMcpJsonMapper;
 import io.modelcontextprotocol.modern.McpSchema;
+import io.modelcontextprotocol.modern.server.McpServer;
 import io.modelcontextprotocol.modern.server.McpSyncResponse;
 import io.modelcontextprotocol.modern.server.feature.McpSyncTool;
+import io.modelcontextprotocol.modern.server.transport.HttpServletMcpTransport;
 import org.springframework.ai.tool.ToolCallback;
 import org.springframework.ai.tool.ToolCallbackProvider;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.boot.autoconfigure.AutoConfiguration;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnBean;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnClass;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnWebApplication;
 import org.springframework.context.annotation.Bean;
 
 import java.util.ArrayList;
@@ -20,11 +25,21 @@ import java.util.Map;
 /**
  * Optional Spring AI 1.1.x {@link ToolCallbackProvider} bridge auto-configuration.
  *
- * <p>Activated only when Spring AI's {@code ToolCallbackProvider} is on the classpath AND
- * {@code mcp.modern.server.spring-ai.bridge-enabled=true} is explicitly configured (opt-in).</p>
+ * <p>Activated only when the MCP server auto-configuration is active (Servlet web application with
+ * {@code mcp.modern.server.enabled=true}), Spring AI's {@code ToolCallbackProvider} is on the classpath,
+ * AND {@code mcp.modern.server.spring-ai.bridge-enabled=true} is explicitly configured (opt-in).</p>
  */
 @AutoConfiguration(after = McpModernServerAutoConfiguration.class)
-@ConditionalOnClass({ToolCallbackProvider.class, ToolCallback.class, McpSyncTool.class})
+@ConditionalOnWebApplication(type = ConditionalOnWebApplication.Type.SERVLET)
+@ConditionalOnClass({
+    McpServer.class,
+    HttpServletMcpTransport.class,
+    JacksonMcpJsonMapper.class,
+    ToolCallbackProvider.class,
+    ToolCallback.class,
+    McpSyncTool.class
+})
+@ConditionalOnBean(McpModernServerAutoConfiguration.class)
 @ConditionalOnProperty(
     prefix = "mcp.modern.server.spring-ai",
     name = "bridge-enabled",

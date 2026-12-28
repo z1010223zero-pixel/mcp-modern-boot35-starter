@@ -158,7 +158,12 @@ public class McpModernSpringAiBridgeRealHttpTest {
             int port = ((ServletWebServerApplicationContext) ctx).getWebServer().getPort();
             JsonNode list = postMcp(port, "alice", "tools/list", null, Map.of(
                 "jsonrpc", "2.0", "id", 1, "method", "tools/list", "params", Map.of("_meta", META)));
-            assertThat(list.path("result").path("tools")).isEmpty();
+            assertThat(list.has("error")).as("envelope=%s", list).isFalse();
+            assertThat(list.path("id").isIntegralNumber()).isTrue();
+            assertThat(list.path("id").asInt()).isEqualTo(1);
+            JsonNode tools = list.path("result").path("tools");
+            assertThat(tools.isArray()).as("result.tools must be a real JSON array: %s", list).isTrue();
+            assertThat(tools.size()).isZero();
         }
     }
 
@@ -181,7 +186,11 @@ public class McpModernSpringAiBridgeRealHttpTest {
 
             JsonNode list = postMcp(port, "alice", "tools/list", null, Map.of(
                 "jsonrpc", "2.0", "id", 10, "method", "tools/list", "params", Map.of("_meta", META)));
+            assertThat(list.has("error")).isFalse();
+            assertThat(list.path("id").isIntegralNumber()).isTrue();
+            assertThat(list.path("id").asInt()).isEqualTo(10);
             JsonNode tools = list.path("result").path("tools");
+            assertThat(tools.isArray()).isTrue();
             assertThat(tools).hasSize(1);
             assertThat(tools.get(0).path("name").asText()).isEqualTo("create_order");
             assertThat(tools.get(0).path("inputSchema")).isEqualTo(expectedSchema);

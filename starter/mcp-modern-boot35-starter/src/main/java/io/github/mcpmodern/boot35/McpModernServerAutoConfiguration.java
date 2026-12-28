@@ -70,7 +70,13 @@ public class McpModernServerAutoConfiguration {
     public McpSyncStreamingGuard mcpModernSyncStreamingGuard(
             McpModernServerProperties properties,
             McpToolErrorMapper errorMapper) {
-        return new McpSyncStreamingGuard(properties.getStreaming().getDefaultTimeout(), errorMapper);
+        McpModernServerProperties.Streaming streaming = properties.getStreaming();
+        return new McpSyncStreamingGuard(
+            streaming.getDefaultTimeout(),
+            streaming.getMaxConcurrency(),
+            streaming.getMaxQueueCapacity(),
+            streaming.getShutdownGracePeriod(),
+            errorMapper);
     }
 
     @Bean

@@ -1,45 +1,102 @@
 package io.github.mcpmodern.boot35;
 
+import io.modelcontextprotocol.common.McpTransportContext;
 import io.modelcontextprotocol.modern.McpSchema;
 import io.modelcontextprotocol.modern.server.McpSyncResponse;
 import org.springframework.beans.factory.DisposableBean;
 
 import java.time.Duration;
 import java.util.Objects;
+import java.util.concurrent.ArrayBlockingQueue;
+import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.Callable;
 import java.util.concurrent.ExecutionException;
-import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
+import java.util.concurrent.RejectedExecutionException;
+import java.util.concurrent.SynchronousQueue;
+import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicInteger;
 
 /**
- * Bounded execution guard for synchronous MCP streaming tool handlers.
+ * Opt-in bounded execution guard for synchronous MCP streaming tool handlers.
  *
- * <p>Because {@code mcp-core:2.2.1} does not automatically interrupt synchronous streaming threads
- * on abrupt client disconnect, this helper runs streaming work with an explicit upper-bound timeout
- * and actively cancels ({@code Future.cancel(true)}) any runaway handler so servlet threads cannot
- * leak indefinitely.</p>
+ * <p><strong>Scope &amp; Guarantees:</strong></p>
+ * <ul>
+ *   <li>This helper is opt-in per tool handler; it does not automatically wrap arbitrary unguarded tools.</li>
+ *   <li>Runs submitted work on a bounded {@link ThreadPoolExecutor} ({@code maxConcurrency}, {@code maxQueueCapacity});
+ *       when saturated, rejects excess calls immediately with a sanitized {@value #STREAM_OVERLOADED_ERROR} result
+ *       instead of spawning unbounded threads.</li>
+ *   <li>Enforces an explicit waiting deadline and sends cooperative cancellation ({@code Future.cancel(true)}) on
+ *       timeout. Note that cooperative interruption cannot forcibly terminate non-interruptible callbacks; an
+ *       uncooperative callback continues occupying its bounded worker slot until it exits.</li>
+ *   <li>Propagates the caller's Spring {@code SecurityContext} (when Spring Security is on the classpath) onto
+ *       the worker thread and unconditionally clears {@code SecurityContextHolder} in {@code finally}.</li>
+ * </ul>
  */
 public class McpSyncStreamingGuard implements DisposableBean {
 
     public static final String STREAM_TIMEOUT_ERROR = "STREAM_TIMEOUT: tool execution exceeded configured deadline";
+    public static final String STREAM_OVERLOADED_ERROR = "STREAM_OVERLOADED: streaming worker pool capacity exceeded";
+    public static final String STREAM_INTERRUPTED_ERROR = "STREAM_INTERRUPTED";
+
+    private static final int DEFAULT_MAX_CONCURRENCY = 16;
+    private static final int DEFAULT_MAX_QUEUE_CAPACITY = 0;
+    private static final Duration DEFAULT_SHUTDOWN_GRACE_PERIOD = Duration.ofSeconds(5);
 
     private final Duration defaultTimeout;
+    private final int maxConcurrency;
+    private final int maxQueueCapacity;
+    private final Duration shutdownGracePeriod;
     private final McpToolErrorMapper errorMapper;
-    private final ExecutorService executor;
+    private final ThreadPoolExecutor executor;
 
     public McpSyncStreamingGuard(Duration defaultTimeout, McpToolErrorMapper errorMapper) {
+        this(defaultTimeout, DEFAULT_MAX_CONCURRENCY, DEFAULT_MAX_QUEUE_CAPACITY, DEFAULT_SHUTDOWN_GRACE_PERIOD, errorMapper);
+    }
+
+    public McpSyncStreamingGuard(
+            Duration defaultTimeout,
+            int maxConcurrency,
+            int maxQueueCapacity,
+            Duration shutdownGracePeriod,
+            McpToolErrorMapper errorMapper) {
         this.defaultTimeout = Objects.requireNonNull(defaultTimeout, "defaultTimeout must not be null");
+        if (defaultTimeout.isNegative() || defaultTimeout.isZero()) {
+            throw new IllegalArgumentException("defaultTimeout must be positive");
+        }
+        if (maxConcurrency < 1) {
+            throw new IllegalArgumentException("mcp.modern.server.streaming.max-concurrency must be >= 1");
+        }
+        if (maxQueueCapacity < 0) {
+            throw new IllegalArgumentException("mcp.modern.server.streaming.max-queue-capacity must be >= 0");
+        }
+        this.maxConcurrency = maxConcurrency;
+        this.maxQueueCapacity = maxQueueCapacity;
+        this.shutdownGracePeriod = shutdownGracePeriod != null && !shutdownGracePeriod.isNegative()
+            ? shutdownGracePeriod
+            : DEFAULT_SHUTDOWN_GRACE_PERIOD;
         this.errorMapper = Objects.requireNonNull(errorMapper, "errorMapper must not be null");
+
+        BlockingQueue<Runnable> workQueue = maxQueueCapacity == 0
+            ? new SynchronousQueue<>()
+            : new ArrayBlockingQueue<>(maxQueueCapacity);
         AtomicInteger counter = new AtomicInteger(1);
-        this.executor = Executors.newCachedThreadPool(r -> {
-            Thread t = new Thread(r, "mcp-modern-stream-" + counter.getAndIncrement());
-            t.setDaemon(true);
-            return t;
-        });
+        this.executor = new ThreadPoolExecutor(
+            maxConcurrency,
+            maxConcurrency,
+            60L,
+            TimeUnit.SECONDS,
+            workQueue,
+            r -> {
+                Thread t = new Thread(r, "mcp-modern-stream-" + counter.getAndIncrement());
+                t.setDaemon(true);
+                return t;
+            },
+            new ThreadPoolExecutor.AbortPolicy()
+        );
+        this.executor.allowCoreThreadTimeOut(true);
     }
 
     public McpSyncResponse<McpSchema.CallToolOutcome> execute(
@@ -50,45 +107,102 @@ public class McpSyncStreamingGuard implements DisposableBean {
     public McpSyncResponse<McpSchema.CallToolOutcome> execute(
             Duration timeout,
             Callable<? extends McpSchema.CallToolOutcome> work) {
-        Duration effectiveTimeout = (timeout != null && !timeout.isNegative() && !timeout.isZero())
-            ? timeout
-            : defaultTimeout;
-        return McpSyncResponse.streaming(notifier -> runBounded(effectiveTimeout, work));
+        Object capturedSecurityContext = McpModernSecurityContextSupport.captureCurrentSecurityContext();
+        Duration effectiveTimeout = resolveTimeout(timeout);
+        return McpSyncResponse.streaming(notifier -> runBoundedWithContext(effectiveTimeout, capturedSecurityContext, work));
+    }
+
+    public McpSyncResponse<McpSchema.CallToolOutcome> execute(
+            McpTransportContext transportContext,
+            Callable<? extends McpSchema.CallToolOutcome> work) {
+        return execute(transportContext, defaultTimeout, work);
+    }
+
+    public McpSyncResponse<McpSchema.CallToolOutcome> execute(
+            McpTransportContext transportContext,
+            Duration timeout,
+            Callable<? extends McpSchema.CallToolOutcome> work) {
+        Object capturedSecurityContext = McpModernSecurityContextSupport.extractSecurityContextFromTransport(transportContext);
+        if (capturedSecurityContext == null) {
+            capturedSecurityContext = McpModernSecurityContextSupport.captureCurrentSecurityContext();
+        }
+        Duration effectiveTimeout = resolveTimeout(timeout);
+        Object finalCaptured = capturedSecurityContext;
+        return McpSyncResponse.streaming(notifier -> runBoundedWithContext(effectiveTimeout, finalCaptured, work));
     }
 
     public McpSchema.CallToolOutcome runBounded(
             Duration timeout,
             Callable<? extends McpSchema.CallToolOutcome> work) {
-        Duration effectiveTimeout = (timeout != null && !timeout.isNegative() && !timeout.isZero())
-            ? timeout
-            : defaultTimeout;
-        Future<? extends McpSchema.CallToolOutcome> future = executor.submit(work);
+        Object capturedSecurityContext = McpModernSecurityContextSupport.captureCurrentSecurityContext();
+        return runBoundedWithContext(resolveTimeout(timeout), capturedSecurityContext, work);
+    }
+
+    private McpSchema.CallToolOutcome runBoundedWithContext(
+            Duration effectiveTimeout,
+            Object capturedSecurityContext,
+            Callable<? extends McpSchema.CallToolOutcome> work) {
+        Future<? extends McpSchema.CallToolOutcome> future;
+        try {
+            future = executor.submit(() ->
+                McpModernSecurityContextSupport.runWithCapturedSecurityContextAndClear(capturedSecurityContext, work));
+        } catch (RejectedExecutionException ex) {
+            return errorResult(STREAM_OVERLOADED_ERROR);
+        }
+
         try {
             return future.get(effectiveTimeout.toMillis(), TimeUnit.MILLISECONDS);
         } catch (TimeoutException ex) {
             future.cancel(true);
-            return McpSchema.CallToolResult.builder()
-                .addContent(McpSchema.TextContent.builder(STREAM_TIMEOUT_ERROR).build())
-                .isError(true)
-                .build();
+            return errorResult(STREAM_TIMEOUT_ERROR);
         } catch (InterruptedException ex) {
             future.cancel(true);
             Thread.currentThread().interrupt();
-            return McpSchema.CallToolResult.builder()
-                .addContent(McpSchema.TextContent.builder("STREAM_INTERRUPTED").build())
-                .isError(true)
-                .build();
+            return errorResult(STREAM_INTERRUPTED_ERROR);
         } catch (ExecutionException ex) {
             Throwable cause = ex.getCause() != null ? ex.getCause() : ex;
-            return McpSchema.CallToolResult.builder()
-                .addContent(McpSchema.TextContent.builder(errorMapper.mapError(cause)).build())
-                .isError(true)
-                .build();
+            return errorResult(errorMapper.mapError(cause));
         }
+    }
+
+    private Duration resolveTimeout(Duration timeout) {
+        return (timeout != null && !timeout.isNegative() && !timeout.isZero()) ? timeout : defaultTimeout;
+    }
+
+    private static McpSchema.CallToolResult errorResult(String message) {
+        return McpSchema.CallToolResult.builder()
+            .addContent(McpSchema.TextContent.builder(message).build())
+            .isError(true)
+            .build();
+    }
+
+    public int getMaxConcurrency() {
+        return maxConcurrency;
+    }
+
+    public int getMaxQueueCapacity() {
+        return maxQueueCapacity;
+    }
+
+    public int getActiveCount() {
+        return executor.getActiveCount();
+    }
+
+    public boolean isShutdown() {
+        return executor.isShutdown();
+    }
+
+    public boolean isTerminated() {
+        return executor.isTerminated();
     }
 
     @Override
     public void destroy() {
         executor.shutdownNow();
+        try {
+            executor.awaitTermination(shutdownGracePeriod.toMillis(), TimeUnit.MILLISECONDS);
+        } catch (InterruptedException ex) {
+            Thread.currentThread().interrupt();
+        }
     }
 }

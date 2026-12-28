@@ -156,9 +156,24 @@ public class McpModernServerProperties {
 
     public static class Streaming {
         /**
-         * Default upper-bound timeout for {@link McpSyncStreamingGuard} bounded streaming execution.
+         * Default upper-bound timeout for {@link McpSyncStreamingGuard} opt-in bounded streaming execution.
          */
         private Duration defaultTimeout = Duration.ofSeconds(30);
+
+        /**
+         * Maximum concurrent worker threads in {@link McpSyncStreamingGuard}'s bounded pool (must be >= 1).
+         */
+        private int maxConcurrency = 16;
+
+        /**
+         * Bounded waiting queue capacity in {@link McpSyncStreamingGuard} (0 = immediate fail-fast overload rejection).
+         */
+        private int maxQueueCapacity = 0;
+
+        /**
+         * Maximum time to wait for worker termination during {@link McpSyncStreamingGuard#destroy()}.
+         */
+        private Duration shutdownGracePeriod = Duration.ofSeconds(5);
 
         public Duration getDefaultTimeout() {
             return defaultTimeout;
@@ -166,6 +181,30 @@ public class McpModernServerProperties {
 
         public void setDefaultTimeout(Duration defaultTimeout) {
             this.defaultTimeout = defaultTimeout != null ? defaultTimeout : Duration.ofSeconds(30);
+        }
+
+        public int getMaxConcurrency() {
+            return maxConcurrency;
+        }
+
+        public void setMaxConcurrency(int maxConcurrency) {
+            this.maxConcurrency = maxConcurrency;
+        }
+
+        public int getMaxQueueCapacity() {
+            return maxQueueCapacity;
+        }
+
+        public void setMaxQueueCapacity(int maxQueueCapacity) {
+            this.maxQueueCapacity = maxQueueCapacity;
+        }
+
+        public Duration getShutdownGracePeriod() {
+            return shutdownGracePeriod;
+        }
+
+        public void setShutdownGracePeriod(Duration shutdownGracePeriod) {
+            this.shutdownGracePeriod = shutdownGracePeriod != null ? shutdownGracePeriod : Duration.ofSeconds(5);
         }
     }
 }

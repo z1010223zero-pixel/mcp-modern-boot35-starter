@@ -34,12 +34,39 @@ public final class McpModernSecurityContextSupport {
         return SecurityDelegate.extract();
     }
 
+    public static Object captureCurrentSecurityContext() {
+        if (!SPRING_SECURITY_PRESENT) {
+            return null;
+        }
+        return SecurityDelegate.captureCurrent();
+    }
+
+    public static Object extractSecurityContextFromTransport(McpTransportContext transportContext) {
+        if (!SPRING_SECURITY_PRESENT || transportContext == null) {
+            return null;
+        }
+        return transportContext.get(SECURITY_CONTEXT_KEY);
+    }
+
     public static <T> T runWithTransportSecurityContext(McpTransportContext transportContext, Callable<T> action)
             throws Exception {
         if (!SPRING_SECURITY_PRESENT || transportContext == null) {
             return action.call();
         }
-        return SecurityDelegate.runWithContext(transportContext, action);
+        return SecurityDelegate.runWithContext(transportContext.get(SECURITY_CONTEXT_KEY), action, false);
+    }
+
+    /**
+     * Executes {@code action} on an async worker thread with {@code capturedSecurityContext} installed
+     * and unconditionally clears {@link SecurityContextHolder} in {@code finally} so pooled worker threads
+     * never retain a caller's security context across tasks.
+     */
+    public static <T> T runWithCapturedSecurityContextAndClear(Object capturedSecurityContext, Callable<T> action)
+            throws Exception {
+        if (!SPRING_SECURITY_PRESENT) {
+            return action.call();
+        }
+        return SecurityDelegate.runWithContext(capturedSecurityContext, action, true);
     }
 
     private static boolean isClassPresent(String className) {
@@ -64,9 +91,19 @@ public final class McpModernSecurityContextSupport {
             return McpTransportContext.create(values);
         }
 
-        private static <T> T runWithContext(McpTransportContext transportContext, Callable<T> action) throws Exception {
+        private static Object captureCurrent() {
+            SecurityContext sc = SecurityContextHolder.getContext();
+            if (sc == null || sc.getAuthentication() == null) {
+                return null;
+            }
+            SecurityContext copy = SecurityContextHolder.createEmptyContext();
+            copy.setAuthentication(sc.getAuthentication());
+            return copy;
+        }
+
+        private static <T> T runWithContext(Object captured, Callable<T> action, boolean clearInFinally)
+                throws Exception {
             SecurityContext previous = SecurityContextHolder.getContext();
-            Object captured = transportContext.get(SECURITY_CONTEXT_KEY);
             try {
                 if (captured instanceof SecurityContext sc) {
                     SecurityContextHolder.setContext(sc);
@@ -75,7 +112,11 @@ public final class McpModernSecurityContextSupport {
                 }
                 return action.call();
             } finally {
-                SecurityContextHolder.setContext(previous);
+                if (clearInFinally) {
+                    SecurityContextHolder.clearContext();
+                } else {
+                    SecurityContextHolder.setContext(previous);
+                }
             }
         }
     }
