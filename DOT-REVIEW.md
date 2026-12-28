@@ -176,3 +176,12 @@ M1 独立制品接入及两项原缺陷实质闭合；新增队列 P2 与上述�
 - DOT001–010 原限定范围 VERIFIED，#1 closed；Micrometer、实际适用 conformance、真实多进程部署、权限撤销后执行复核及业务幂等仍待验。
 
 本轮仅更新独立审计文档，未改开发分支及 Issue。
+
+## 审核记录 014 · 2026-12-29 03:26（UTC+8）
+
+审核对象：[main@b3cace7](https://github.com/z1010223zero-pixel/mcp-modern-boot35-starter/commit/b3cace7a533288ba32af862cab46b9ae97cdc0fa)，完整 SHA `b3cace7a533288ba32af862cab46b9ae97cdc0fa`；独立模型 GPT-6.2 Astra Ultra。向前2、落后0，2 文件（测试与 tracker），无生产代码改动；基础保护与审计链核实。[精确 CI 52359904447/job161948863387](https://github.com/z1010223zero-pixel/mcp-modern-boot35-starter/actions/runs/52359904447/job/161948863387) checkout 一致，JDK17 A14+B1 9+Starter20+独立 consumer3=46/46，零失败/跳过，本轮目标类3/3；三模块五项 BOM、2正9负、独立制品消费保持通过。未本地重跑。
+
+- **DOT-011 · VERIFIED（原安全拒绝及业务回调验收）**：MultiNodeAndShutdownRealHttpTest:252–268 对拒绝固定 HTTP 状态、JSON 类型、JSON-RPC 版本、对应 ID、无 result、预期协议码与稳定文案；:310–349 未登录及两项状态拒绝逐次断言未进入初始/恢复业务回调且无记录效果。:351–394 实际普通内部错误必须不满足该拒绝谓词，合法同身份恢复一次且只记录预期业务结果；:401–433 错误 HTTP 状态/协议码/ID/文案等负对照被拒。原门槛闭合，非全系统副作用、跨进程或业务幂等证明。
+- DOT001–010 与容器合作式正常关停、MRTR 双独立上下文正向验证维持原范围；#1 closed，无新增具体 P1/P2。Micrometer、实际 conformance、跨 OS 进程部署、执行时授权撤销/业务幂等仍需验证，不自动发布。
+
+本轮仅维护独立审计文档。
