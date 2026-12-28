@@ -27,7 +27,7 @@ This project follows a strict gate-driven progression. Do **not** expand into mu
 - [x] Secure defaults (Origin/Host validation, fail-fast shared HMAC secret `>=32` bytes unless dev-only `allow-ephemeral-key=true`, execution-time `SecurityContext` propagation, `McpSyncStreamingGuard` bounded timeout + `Future.cancel(true)`)
 - [x] Standalone packaged-JAR minimal consumer smoke test (`starter/mcp-modern-boot35-consumer-smoke`) verifying end-to-end real HTTP and zero Boot `3.5.16` BOM override without optional `spring-security` / `spring-ai` dependencies
 - [x] Starter-level multi-node HTTP MRTR continuation & real Spring Boot container graceful shutdown under active in-flight SSE (`McpModernStarterMultiNodeAndShutdownRealHttpTest`, `SmartLifecycle` phase `0` stopping after Tomcat drain)
-- [ ] Optional Micrometer `Observation` integration
+- [x] Optional Micrometer `Observation` integration (`McpModernObservationAutoConfiguration`, `McpModernObservationFilter`, `McpModernToolObservationCustomizer`, `McpModernToolCustomizer` SPI; strictly allowlisted low-cardinality tags, zero PII/argument capture, async SSE lifecycle, `mcp.modern.server.observation.enabled`, verified by `McpModernObservationRealHttpTest`)
 - [ ] Independent audit by Dot on `starter/mcp-modern-boot35-starter` (initial `DOT-008`..`DOT-010` verified; multi-node/shutdown & remaining M1 items pending)
 
 ## M2: Conformance & Release Readiness (Pending M1)

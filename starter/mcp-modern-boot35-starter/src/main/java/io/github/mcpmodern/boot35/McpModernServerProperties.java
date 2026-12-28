@@ -22,6 +22,7 @@ public class McpModernServerProperties {
     private State state = new State();
     private SpringAi springAi = new SpringAi();
     private Streaming streaming = new Streaming();
+    private Observation observation = new Observation();
 
     public boolean isEnabled() {
         return enabled;
@@ -93,6 +94,14 @@ public class McpModernServerProperties {
 
     public void setStreaming(Streaming streaming) {
         this.streaming = streaming != null ? streaming : new Streaming();
+    }
+
+    public Observation getObservation() {
+        return observation;
+    }
+
+    public void setObservation(Observation observation) {
+        this.observation = observation != null ? observation : new Observation();
     }
 
     public static class State {
@@ -205,6 +214,23 @@ public class McpModernServerProperties {
 
         public void setShutdownGracePeriod(Duration shutdownGracePeriod) {
             this.shutdownGracePeriod = shutdownGracePeriod != null ? shutdownGracePeriod : Duration.ofSeconds(5);
+        }
+    }
+
+    public static class Observation {
+        /**
+         * Enables optional Micrometer {@code Observation} instrumentation when an {@code ObservationRegistry}
+         * bean is present in the application context. Set to {@code false} to disable MCP observations even
+         * when Micrometer is configured.
+         */
+        private boolean enabled = true;
+
+        public boolean isEnabled() {
+            return enabled;
+        }
+
+        public void setEnabled(boolean enabled) {
+            this.enabled = enabled;
         }
     }
 }

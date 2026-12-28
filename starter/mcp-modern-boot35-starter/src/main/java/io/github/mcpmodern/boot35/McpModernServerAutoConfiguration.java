@@ -32,6 +32,7 @@ import java.security.SecureRandom;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
@@ -118,15 +119,17 @@ public class McpModernServerAutoConfiguration {
     @ConditionalOnMissingBean
     public McpSyncToolRepository mcpModernSyncToolRepository(
             List<McpSyncTool> explicitTools,
-            List<McpModernToolSource> toolSources) {
+            List<McpModernToolSource> toolSources,
+            ObjectProvider<McpModernToolCustomizer> toolCustomizers) {
+        List<McpModernToolCustomizer> customizers = toolCustomizers.orderedStream().toList();
         Map<String, McpSyncTool> tools = new LinkedHashMap<>();
 
         for (McpSyncTool tool : explicitTools) {
-            registerUniqueTool(tools, tool);
+            registerUniqueTool(tools, applyCustomizers(tool, customizers));
         }
         for (McpModernToolSource source : toolSources) {
             for (McpSyncTool tool : source.getTools()) {
-                registerUniqueTool(tools, tool);
+                registerUniqueTool(tools, applyCustomizers(tool, customizers));
             }
         }
 
@@ -142,6 +145,22 @@ public class McpModernServerAutoConfiguration {
                 return immutableTools.get(name);
             }
         };
+    }
+
+    private static McpSyncTool applyCustomizers(McpSyncTool tool, List<McpModernToolCustomizer> customizers) {
+        String originalName = tool.definition().name();
+        McpSyncTool current = tool;
+        for (McpModernToolCustomizer customizer : customizers) {
+            current = Objects.requireNonNull(
+                customizer.customize(current),
+                "McpModernToolCustomizer returned null for tool '" + originalName + "'");
+            if (!originalName.equals(current.definition().name())) {
+                throw new IllegalStateException(
+                    "McpModernToolCustomizer must not rename tool '" + originalName
+                        + "' to '" + current.definition().name() + "'");
+            }
+        }
+        return current;
     }
 
     private static void registerUniqueTool(Map<String, McpSyncTool> tools, McpSyncTool tool) {
