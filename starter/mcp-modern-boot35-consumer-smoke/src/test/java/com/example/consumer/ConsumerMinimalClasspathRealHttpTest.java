@@ -3,7 +3,14 @@ package com.example.consumer;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import io.github.mcpmodern.boot35.DefaultMcpToolErrorMapper;
+import io.github.mcpmodern.boot35.McpModernServerProperties;
 import io.github.mcpmodern.boot35.McpModernToolSource;
+import io.micrometer.observation.ObservationRegistry;
+import java.io.InputStream;
+import java.net.URL;
+import java.util.Enumeration;
+import java.util.LinkedHashMap;
+import java.util.List;
 import io.github.mcpmodern.boot35.McpPublicBusinessException;
 import io.github.mcpmodern.boot35.McpSyncStreamingGuard;
 import io.github.mcpmodern.boot35.McpToolErrorMapper;
@@ -163,6 +170,10 @@ public class ConsumerMinimalClasspathRealHttpTest {
             assertThat(ctx.getBeansOfType(McpToolErrorMapper.class)).hasSize(1);
             // Even with bridge-enabled=true, Spring AI bridge stays inactive when Spring AI is absent
             assertThat(ctx.getBeansOfType(McpModernToolSource.class)).isEmpty();
+            // Without Actuator or a user-provided ObservationRegistry bean, optional observation stays dormant
+            assertThat(ctx.getBeansOfType(ObservationRegistry.class)).isEmpty();
+            assertThat(ctx.containsBean("mcpModernObservationFilterRegistration")).isFalse();
+            assertThat(ctx.containsBean("mcpModernObservationToolCustomizer")).isFalse();
 
             int port = ((ServletWebServerApplicationContext) ctx).getWebServer().getPort();
 
@@ -225,6 +236,77 @@ public class ConsumerMinimalClasspathRealHttpTest {
                     .build(),
                 HttpResponse.BodyHandlers.ofString());
             assertThat(res.statusCode()).isEqualTo(404);
+        }
+    }
+
+    @Test
+    void packagedStarterJarShipsValidSpringConfigurationMetadataMatchingProperties() throws Exception {
+        McpModernServerProperties defaults = new McpModernServerProperties();
+        URL starterMetadataUrl = null;
+        Enumeration<URL> resources = McpModernServerProperties.class.getClassLoader()
+            .getResources("META-INF/additional-spring-configuration-metadata.json");
+        while (resources.hasMoreElements()) {
+            URL url = resources.nextElement();
+            if (url.toString().contains("mcp-modern-boot35-starter")) {
+                starterMetadataUrl = url;
+                break;
+            }
+        }
+        assertThat(starterMetadataUrl)
+            .as("META-INF/additional-spring-configuration-metadata.json inside packaged mcp-modern-boot35-starter JAR")
+            .isNotNull();
+        try (InputStream in = starterMetadataUrl.openStream()) {
+            JsonNode root = MAPPER.readTree(in);
+            assertThat(root.path("groups").isArray()).isTrue();
+            assertThat(root.path("groups")).hasSize(5);
+
+            JsonNode props = root.path("properties");
+            assertThat(props.isArray()).isTrue();
+            Map<String, JsonNode> byName = new LinkedHashMap<>();
+            for (JsonNode prop : props) {
+                String name = prop.path("name").asText();
+                assertThat(name).startsWith("mcp.modern.server.");
+                assertThat(prop.path("description").asText()).isNotBlank();
+                assertThat(prop.path("type").asText()).isNotBlank();
+                byName.put(name, prop);
+            }
+
+            assertThat(byName.keySet()).containsExactlyInAnyOrder(
+                "mcp.modern.server.enabled",
+                "mcp.modern.server.endpoint",
+                "mcp.modern.server.server-name",
+                "mcp.modern.server.server-version",
+                "mcp.modern.server.allowed-origins",
+                "mcp.modern.server.allowed-hosts",
+                "mcp.modern.server.state.hmac-secret",
+                "mcp.modern.server.state.allow-ephemeral-key",
+                "mcp.modern.server.state.ttl",
+                "mcp.modern.server.spring-ai.bridge-enabled",
+                "mcp.modern.server.streaming.default-timeout",
+                "mcp.modern.server.streaming.max-concurrency",
+                "mcp.modern.server.streaming.max-queue-capacity",
+                "mcp.modern.server.streaming.shutdown-grace-period",
+                "mcp.modern.server.observation.enabled"
+            );
+
+            assertThat(byName.get("mcp.modern.server.enabled").path("defaultValue").asBoolean()).isEqualTo(defaults.isEnabled());
+            assertThat(byName.get("mcp.modern.server.endpoint").path("defaultValue").asText()).isEqualTo(defaults.getEndpoint());
+            assertThat(byName.get("mcp.modern.server.server-name").path("defaultValue").asText()).isEqualTo(defaults.getServerName());
+            assertThat(byName.get("mcp.modern.server.server-version").path("defaultValue").asText()).isEqualTo(defaults.getServerVersion());
+            assertThat(MAPPER.convertValue(byName.get("mcp.modern.server.allowed-origins").path("defaultValue"), List.class))
+                .isEqualTo(defaults.getAllowedOrigins());
+            assertThat(MAPPER.convertValue(byName.get("mcp.modern.server.allowed-hosts").path("defaultValue"), List.class))
+                .isEqualTo(defaults.getAllowedHosts());
+            assertThat(byName.get("mcp.modern.server.state.allow-ephemeral-key").path("defaultValue").asBoolean())
+                .isEqualTo(defaults.getState().isAllowEphemeralKey());
+            assertThat(byName.get("mcp.modern.server.spring-ai.bridge-enabled").path("defaultValue").asBoolean())
+                .isEqualTo(defaults.getSpringAi().isBridgeEnabled());
+            assertThat(byName.get("mcp.modern.server.streaming.max-concurrency").path("defaultValue").asInt())
+                .isEqualTo(defaults.getStreaming().getMaxConcurrency());
+            assertThat(byName.get("mcp.modern.server.streaming.max-queue-capacity").path("defaultValue").asInt())
+                .isEqualTo(defaults.getStreaming().getMaxQueueCapacity());
+            assertThat(byName.get("mcp.modern.server.observation.enabled").path("defaultValue").asBoolean())
+                .isEqualTo(defaults.getObservation().isEnabled());
         }
     }
 }

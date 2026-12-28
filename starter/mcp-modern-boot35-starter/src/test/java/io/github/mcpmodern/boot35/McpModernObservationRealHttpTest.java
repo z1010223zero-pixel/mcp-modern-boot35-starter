@@ -120,8 +120,6 @@ class McpModernObservationRealHttpTest {
 
         @Override
         public void onStop(Observation.Context context) {
-            stoppedCount.incrementAndGet();
-            activeCount.decrementAndGet();
             Map<String, String> lowTags = new LinkedHashMap<>();
             for (KeyValue kv : context.getLowCardinalityKeyValues()) {
                 lowTags.put(kv.getKey(), kv.getValue());
@@ -158,6 +156,8 @@ class McpModernObservationRealHttpTest {
                 err,
                 snapshot.toString()
             ));
+            activeCount.decrementAndGet();
+            stoppedCount.incrementAndGet();
         }
 
         void reset() {

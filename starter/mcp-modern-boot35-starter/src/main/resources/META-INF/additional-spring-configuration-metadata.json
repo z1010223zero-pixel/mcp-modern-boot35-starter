@@ -1,0 +1,142 @@
+{
+  "groups": [
+    {
+      "name": "mcp.modern.server",
+      "type": "io.github.mcpmodern.boot35.McpModernServerProperties",
+      "description": "Configuration properties for the stateless MCP 2026-07-28 (Modern) Spring Boot 3.5 starter."
+    },
+    {
+      "name": "mcp.modern.server.state",
+      "type": "io.github.mcpmodern.boot35.McpModernServerProperties$State",
+      "sourceType": "io.github.mcpmodern.boot35.McpModernServerProperties",
+      "description": "Stateless requestState HMAC signing and TTL settings for multi-node MRTR continuation."
+    },
+    {
+      "name": "mcp.modern.server.spring-ai",
+      "type": "io.github.mcpmodern.boot35.McpModernServerProperties$SpringAi",
+      "sourceType": "io.github.mcpmodern.boot35.McpModernServerProperties",
+      "description": "Optional Spring AI 1.1.x @Tool / ToolCallbackProvider bridge settings."
+    },
+    {
+      "name": "mcp.modern.server.streaming",
+      "type": "io.github.mcpmodern.boot35.McpModernServerProperties$Streaming",
+      "sourceType": "io.github.mcpmodern.boot35.McpModernServerProperties",
+      "description": "Bounded worker pool and timeout settings for the opt-in McpSyncStreamingGuard helper."
+    },
+    {
+      "name": "mcp.modern.server.observation",
+      "type": "io.github.mcpmodern.boot35.McpModernServerProperties$Observation",
+      "sourceType": "io.github.mcpmodern.boot35.McpModernServerProperties",
+      "description": "Optional Micrometer Observation instrumentation settings."
+    }
+  ],
+  "properties": [
+    {
+      "name": "mcp.modern.server.enabled",
+      "type": "java.lang.Boolean",
+      "description": "Whether to enable MCP 2026-07-28 server auto-configuration.",
+      "sourceType": "io.github.mcpmodern.boot35.McpModernServerProperties",
+      "defaultValue": true
+    },
+    {
+      "name": "mcp.modern.server.endpoint",
+      "type": "java.lang.String",
+      "description": "Servlet URL path exposed for stateless MCP 2026-07-28 HTTP/SSE requests.",
+      "sourceType": "io.github.mcpmodern.boot35.McpModernServerProperties",
+      "defaultValue": "/mcp"
+    },
+    {
+      "name": "mcp.modern.server.server-name",
+      "type": "java.lang.String",
+      "description": "Server implementation name advertised in server/discover responses.",
+      "sourceType": "io.github.mcpmodern.boot35.McpModernServerProperties",
+      "defaultValue": "mcp-modern-boot35-server"
+    },
+    {
+      "name": "mcp.modern.server.server-version",
+      "type": "java.lang.String",
+      "description": "Server implementation version advertised in server/discover responses.",
+      "sourceType": "io.github.mcpmodern.boot35.McpModernServerProperties",
+      "defaultValue": "0.1.0"
+    },
+    {
+      "name": "mcp.modern.server.allowed-origins",
+      "type": "java.util.List<java.lang.String>",
+      "description": "Allowlisted HTTP Origin patterns enforced by DefaultServerTransportSecurityValidator.",
+      "sourceType": "io.github.mcpmodern.boot35.McpModernServerProperties",
+      "defaultValue": []
+    },
+    {
+      "name": "mcp.modern.server.allowed-hosts",
+      "type": "java.util.List<java.lang.String>",
+      "description": "Allowlisted HTTP Host patterns enforced by DefaultServerTransportSecurityValidator.",
+      "sourceType": "io.github.mcpmodern.boot35.McpModernServerProperties",
+      "defaultValue": [
+        "localhost:*",
+        "127.0.0.1:*"
+      ]
+    },
+    {
+      "name": "mcp.modern.server.state.hmac-secret",
+      "type": "java.lang.String",
+      "description": "Shared HMAC secret (at least 32 UTF-8 bytes) for stateless multi-instance requestState signing. Required unless allow-ephemeral-key is explicitly enabled for local development.",
+      "sourceType": "io.github.mcpmodern.boot35.McpModernServerProperties$State"
+    },
+    {
+      "name": "mcp.modern.server.state.allow-ephemeral-key",
+      "type": "java.lang.Boolean",
+      "description": "Dev-only opt-in to generate an ephemeral random HMAC key at startup when hmac-secret is blank.",
+      "sourceType": "io.github.mcpmodern.boot35.McpModernServerProperties$State",
+      "defaultValue": false
+    },
+    {
+      "name": "mcp.modern.server.state.ttl",
+      "type": "java.time.Duration",
+      "description": "Validity window for signed stateless requestState tokens.",
+      "sourceType": "io.github.mcpmodern.boot35.McpModernServerProperties$State",
+      "defaultValue": "5m"
+    },
+    {
+      "name": "mcp.modern.server.spring-ai.bridge-enabled",
+      "type": "java.lang.Boolean",
+      "description": "Explicit opt-in flag to bridge Spring AI 1.1.x ToolCallbackProvider beans into MCP 2026-07-28.",
+      "sourceType": "io.github.mcpmodern.boot35.McpModernServerProperties$SpringAi",
+      "defaultValue": false
+    },
+    {
+      "name": "mcp.modern.server.streaming.default-timeout",
+      "type": "java.time.Duration",
+      "description": "Default upper-bound timeout for opt-in McpSyncStreamingGuard bounded streaming execution.",
+      "sourceType": "io.github.mcpmodern.boot35.McpModernServerProperties$Streaming",
+      "defaultValue": "30s"
+    },
+    {
+      "name": "mcp.modern.server.streaming.max-concurrency",
+      "type": "java.lang.Integer",
+      "description": "Maximum concurrent worker threads in McpSyncStreamingGuard's bounded pool (must be >= 1).",
+      "sourceType": "io.github.mcpmodern.boot35.McpModernServerProperties$Streaming",
+      "defaultValue": 16
+    },
+    {
+      "name": "mcp.modern.server.streaming.max-queue-capacity",
+      "type": "java.lang.Integer",
+      "description": "Bounded waiting queue capacity in McpSyncStreamingGuard (0 enables immediate fail-fast overload rejection).",
+      "sourceType": "io.github.mcpmodern.boot35.McpModernServerProperties$Streaming",
+      "defaultValue": 0
+    },
+    {
+      "name": "mcp.modern.server.streaming.shutdown-grace-period",
+      "type": "java.time.Duration",
+      "description": "Maximum time to wait for worker termination during McpSyncStreamingGuard shutdown.",
+      "sourceType": "io.github.mcpmodern.boot35.McpModernServerProperties$Streaming",
+      "defaultValue": "5s"
+    },
+    {
+      "name": "mcp.modern.server.observation.enabled",
+      "type": "java.lang.Boolean",
+      "description": "Enables optional Micrometer Observation instrumentation when an ObservationRegistry bean is present.",
+      "sourceType": "io.github.mcpmodern.boot35.McpModernServerProperties$Observation",
+      "defaultValue": true
+    }
+  ]
+}
