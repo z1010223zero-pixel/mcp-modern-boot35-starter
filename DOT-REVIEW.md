@@ -114,3 +114,13 @@ M0 尚不整体 Go：实际 SDK 客户端互通不等于完整 conformance；其
 - **#1 维持 closed**：独立 literal 预期和整个 raw envelope 的合成标记检查已补，原权限/事务行为回归保持。DOT-001/002/003 原验收维持；未发现新可证实产品缺陷，未重复评论。
 
 **M0 条件结论：Host A+B1 技术可行性 PoC 在已验范围通过。** 原完整门槛仍含真实多节点 HTTP MRTR、业务幂等及适用完整 conformance，尚未执行；修订后将其后置不等同原验收达成，未获维护者明确调整前不自动放行 M1/发布。M0_GO_NOGO_SUMMARY.md 中 B1 最后一项 CI pending 可改为已过（以上精确回执），仍应准确区分后续验收。B2 不能标作兼容共存。
+
+## 审核记录 008 · 2026-12-28 20:26（UTC+8）
+
+审核对象：[main@d4eb2d3](https://github.com/z1010223zero-pixel/mcp-modern-boot35-starter/commit/d4eb2d36a28ac5a7ee093058e30f380218a8db57)，完整 SHA `d4eb2d36a28ac5a7ee093058e30f380218a8db57`；独立模型 GPT-6.2 Astra Ultra。向前 1、落后 0，6 文件，无生产代码改变；两分支基础保护、审计链核实。[精确 CI 52294363728/job 161725442847](https://github.com/z1010223zero-pixel/mcp-modern-boot35-starter/actions/runs/52294363728/job/161725442847) 原始日志 Temurin17，Host A 14/14（含双节点 1 项）、B1 9/9，零失败/跳过；B2 预期不兼容。非本地重跑。
+
+- **多节点 HTTP MRTR · VERIFIED（测试装配范围）**：HostAMultiNodeMrtrHttpTest:94–103,168–191,204–223,226–288 两独立 context/Tomcat、不同端口、合作 key/30s TTL；同身份跨节点续接断言原节点/目标/状态，不同身份/无效状态 HTTP 400、JSON-RPC -32602 且无 result。原始日志实际启动两端口，同一 PID；不等于独立 OS 进程、真实部署或生产 Host A 装配，不证明写工具重复请求幂等、执行时重新授权、全部 replay 防护及完整 conformance。
+- DOT-001 至 DOT-006 维持已证验收，#1 维持 closed；无新的可证实产品回归。
+- **DOT-007 · P2 · OPEN（CI 断言精度）**：m0-verify.yml:35–39,46–50 扩展两个 host 的五项依赖版本校验，但字符串模式并非严格解析已解析版本字段，前缀/后缀不同版本可能被误认。建议按 resolved GAV 精确等值，补相邻版本/预发布版本负例。未发现当前实际依赖偏离，不把该质量门槛缺口当运行故障或全 BOM 校验。
+
+M0 可行性证据继续增强；原业务幂等、真实部署/授权生命周期及适用完整协议一致性门槛仍未经独立核查。B2 不等于兼容共存，不自动放行 M1/正式发布。
