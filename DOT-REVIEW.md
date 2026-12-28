@@ -145,3 +145,14 @@ Host A/B1 技术可行性继续条件通过，实际部署及执行时授权、�
 - **宿主身份边界与发布验收**：宿主测试自行提供 SecurityFilterChain，不能由 401 推导 Starter 自带认证。执行时身份传递需验证真实宿主/异步 guarded worker 的授权及上下文清理，optional 依赖缺席应有独立消费测试。多节点部署/重新授权/业务写幂等、Micrometer、真实 conformance 仍 pending；不得把这些未测项称已安全或已认证。
 
 开发分支文档记录维护者 M0 Go 并已开展 M1；这是项目开发状态，不是本次独立验收得出原完整 M0 门槛全部满足，也非发布授权。新 M1 P1/P2 按上述门槛修复后复验，条件 PoC 合格不等于生产就绪。本轮仅更新独立审计文档，未改主线或 Issue。
+
+## 审核记录 011 · 2026-12-28 23:27（UTC+8）
+
+审核对象：[main@658d70f](https://github.com/z1010223zero-pixel/mcp-modern-boot35-starter/commit/658d70f18582934b0172c975387e2a80a8f6df6c)，完整 SHA `658d70f18582934b0172c975387e2a80a8f6df6c`；独立模型 GPT-6.2 Astra Ultra。向前 3、落后 0，14 文件，基础保护与审计链核实。[精确 CI 52324884208/job161828696156](https://github.com/z1010223zero-pixel/mcp-modern-boot35-starter/actions/runs/52324884208/job/161828696156) checkout 一致，JDK17，A14+B1 9+Starter15+独立 consumer3=41/41，零失败/跳过，B2 为预期不兼容；三模块 BOM_VERIFY_OK、2正9负；真实 maven install snapshot 后独立消费测试成功。未本地重跑，不等于发布。
+
+- **DOT-008 · VERIFIED（原关闭/不适用边界）**：总开关 OFF 与桥接 ON、非 Servlet 与桥接 ON 的负例干净启动，不注册 server/bridge；启用及显式 bridge opt-in 正对照、禁用时匹配 id/无 error/空数组已补。独立 consumer 从安装 JAR 正常引入、真实无 Spring Security/AI classpath，实际 HTTP 三项通过，非手动 import 或仅模块内自证。不宣称无 Security 即自动提供认证。
+- **DOT-009 · VERIFIED（原 P1 容量与取消边界、默认零队列）**：McpSyncStreamingGuard 有界 worker、容量即时拒绝，合作式超时与非合作式任务仍占用 worker 直到退出分开，明确 per-handler opt-in；真实 HTTP 测试与多上下文调用验证。SecurityContextSupport:104–120 明确 finally 清理，后续空身份调用证明观察到隔离，不独立证明两任务之间每一时刻均清空。真实生产负载、任意回调强制终止未测。
+- **DOT-010 · P2 · OPEN（新增可选等待队列生命周期）**：Guard:82–98,153–165,199–205 对非零队列的排队取消与关闭收尾仍欠：时限结束的未启动工作应释放队列容量；关闭时已接受但未执行工作应明确结束等待而非等待完整业务 deadline。补正容量的确定性门闩测试，确认过期工作不执行、容量恢复、关闭结果明确、有界完成，保留默认零队列及非合作式运行中测试。源码推演，未观测实际资源耗尽。
+- DOT001–007 和 #1 原范围维持 VERIFIED；#1 closed。Micrometer、Starter 本身真实多节点/关停整体集成、执行时授权和写幂等、实际适用 conformance 仍需验收。
+
+M1 独立制品接入及两项原缺陷实质闭合；新增队列 P2 与上述余项尚未通过，不据此发布或修改部署。仅更新独立审计文档。
