@@ -133,3 +133,15 @@ M0 可行性证据继续增强；原业务幂等、真实部署/授权生命周�
 - **DOT-007 · P2 · PARTIAL（原版本精度已验证，生产依赖身份残项）**：m0-verify.yml:30–43 新增严格检查，CI 实际通过 1 正 5 负自测以及两宿主 dependency:3.8.1:tree + BOM_VERIFY_OK。两份提交树的五项均为普通 jar、无 classifier、compile、准确版本；实际 CI 树没有上传归档或逐项正文，未发现当前依赖漂移。verify_bom_versions.py:44–64,77–92 精确解析 G/A/V，版本前后缀/缺失/不同版本重复正确判定；但丢弃 packaging、classifier、scope，同版本去重使 test-only 或仅附属分类工件也可能被认作生产依赖。应要求五个常规未分类 JAR 存在于对应宿主生产 classpath，补 test-only / classifier-only / 非 JAR 负例和合法同版本附属工件并存正例，不把重复正常路径误报。此为源码控制流，未执行反例。只称五项检查，不宣称全 BOM 差异。
 
 Host A/B1 技术可行性继续条件通过，实际部署及执行时授权、业务幂等和适用完整 conformance 未新增独立证据。M0 不自动整体 Go，未获明确里程碑调整前不放行 M1/发布。未改开发分支或 Issue。
+
+## 审核记录 010 · 2026-12-28 22:27（UTC+8）
+
+审核对象：[main@61af506](https://github.com/z1010223zero-pixel/mcp-modern-boot35-starter/commit/61af506ddd4bd224aa5e685029795f309a06439a)，完整 SHA `61af506ddd4bd224aa5e685029795f309a06439a`；独立模型 GPT-6.2 Astra Ultra。向前 3、落后 0，20 文件，新增真实 M1 Starter 模块；基础保护与审计链核实。[精确 CI 52309075477/job 161774789514](https://github.com/z1010223zero-pixel/mcp-modern-boot35-starter/actions/runs/52309075477/job/161774789514) checkout 一致，Temurin17.0.21+2，Host A14 + B1 9 + Starter8（启动4、HTTP2、Bridge2）=31/31，零失败/跳过；B2 预期不兼容。未本地重跑。
+
+- **DOT-007 · VERIFIED（五项生产普通 JAR）**：verify_bom_versions.py:65–79,100–141,145–232 核对 GAV、普通 jar、无 classifier、compile/runtime，补仅 test/附属分类/非 jar/冲突版本负例和合法分类并存正例。精确 CI 2 正9负，三个模块 BOM_VERIFY_OK。仅五项，不代表全 BOM 对照。
+- DOT-001–006 及 #1 维持旧 PoC 范围 VERIFIED，#1 closed。M1 已有真实 HTTP 启动、显式工具、bridge opt-in、测试宿主 401/403、合作式取消、HMAC 配置校验与权限/事务/错误契约测试；但模块内 test/dependency:tree 非独立宿主仅引入制品、package/发布或完整 conformance。
+- **DOT-008 · P2 · OPEN（新 M1 生命周期配置）**：McpModernServerAutoConfiguration:45–49 与 McpModernSpringAiBridgeAutoConfiguration:26–41 激活条件需一致：总开关关闭或不适用 Servlet 时，bridge 不应继续依赖未创建的 server 配套 Bean。补全局关闭×bridge 开启、非 Servlet、默认 opt-out 与独立宿主条件矩阵，确认 inactive 干净启动且无 endpoint/工具暴露。源码推演，未实际复现启动失败。Bridge 默认关闭 HTTP 测试还需明确无 error、匹配 id、tools 为真实空数组，而非仅 isEmpty。
+- **DOT-009 · P1 · OPEN（新 M1 执行可靠性）**：McpSyncStreamingGuard:34–42,62–75,90–93 当前仅限等待/合作式中断，须独立验证工作容量、过载明确响应、到期与任务真实退出/后续副作用区分、关停释放。限制等待不是任意回调强制终止保证；目前 helper 由调用者选择，不能声称全工具自动超时。真实测试覆盖合作式 worker，未观察实际耗尽或越权，不公开可利用细节。
+- **宿主身份边界与发布验收**：宿主测试自行提供 SecurityFilterChain，不能由 401 推导 Starter 自带认证。执行时身份传递需验证真实宿主/异步 guarded worker 的授权及上下文清理，optional 依赖缺席应有独立消费测试。多节点部署/重新授权/业务写幂等、Micrometer、真实 conformance 仍 pending；不得把这些未测项称已安全或已认证。
+
+开发分支文档记录维护者 M0 Go 并已开展 M1；这是项目开发状态，不是本次独立验收得出原完整 M0 门槛全部满足，也非发布授权。新 M1 P1/P2 按上述门槛修复后复验，条件 PoC 合格不等于生产就绪。本轮仅更新独立审计文档，未改主线或 Issue。
