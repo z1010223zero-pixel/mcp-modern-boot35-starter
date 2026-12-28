@@ -1,0 +1,227 @@
+package io.github.mcpmodern.boot35;
+
+import com.fasterxml.jackson.databind.ObjectMapper;
+import io.modelcontextprotocol.json.McpJsonMapper;
+import io.modelcontextprotocol.json.jackson2.JacksonMcpJsonMapper;
+import io.modelcontextprotocol.modern.McpSchema;
+import io.modelcontextprotocol.modern.server.HmacRequestStateCodec;
+import io.modelcontextprotocol.modern.server.McpRequestContext;
+import io.modelcontextprotocol.modern.server.McpServer;
+import io.modelcontextprotocol.modern.server.RequestStateCodec;
+import io.modelcontextprotocol.modern.server.feature.McpSyncTool;
+import io.modelcontextprotocol.modern.server.feature.McpSyncToolRepository;
+import io.modelcontextprotocol.modern.server.feature.ToolsFeature;
+import io.modelcontextprotocol.modern.server.feature.ToolsPage;
+import io.modelcontextprotocol.modern.server.transport.HttpServletMcpTransport;
+import io.modelcontextprotocol.server.transport.DefaultServerTransportSecurityValidator;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.boot.autoconfigure.AutoConfiguration;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnClass;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnWebApplication;
+import org.springframework.boot.context.properties.EnableConfigurationProperties;
+import org.springframework.boot.web.servlet.ServletRegistrationBean;
+import org.springframework.context.SmartLifecycle;
+import org.springframework.context.annotation.Bean;
+
+import java.nio.charset.StandardCharsets;
+import java.security.SecureRandom;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.concurrent.atomic.AtomicBoolean;
+
+/**
+ * Spring Boot 3.5.x auto-configuration for stateless MCP 2026-07-28 ("Modern") server support.
+ *
+ * <p>Mounts {@link HttpServletMcpTransport} via {@link ServletRegistrationBean} with {@code asyncSupported=true},
+ * enforces fail-fast shared HMAC secret configuration for stateless {@code requestState}, wires
+ * {@link DefaultServerTransportSecurityValidator}, and registers only explicit {@link McpSyncTool} beans
+ * and opted-in {@link McpModernToolSource} contributors with fail-fast duplicate-name checks.</p>
+ */
+@AutoConfiguration
+@ConditionalOnWebApplication(type = ConditionalOnWebApplication.Type.SERVLET)
+@ConditionalOnClass({McpServer.class, HttpServletMcpTransport.class, JacksonMcpJsonMapper.class})
+@ConditionalOnProperty(prefix = "mcp.modern.server", name = "enabled", havingValue = "true", matchIfMissing = true)
+@EnableConfigurationProperties(McpModernServerProperties.class)
+public class McpModernServerAutoConfiguration {
+
+    private static final Logger log = LoggerFactory.getLogger(McpModernServerAutoConfiguration.class);
+    private static final int MIN_HMAC_KEY_BYTES = 32;
+
+    @Bean
+    @ConditionalOnMissingBean
+    public McpJsonMapper mcpModernJsonMapper(ObjectProvider<ObjectMapper> objectMapperProvider) {
+        ObjectMapper mapper = objectMapperProvider.getIfAvailable(ObjectMapper::new);
+        return new JacksonMcpJsonMapper(mapper);
+    }
+
+    @Bean
+    @ConditionalOnMissingBean
+    public McpToolErrorMapper mcpModernToolErrorMapper() {
+        return new DefaultMcpToolErrorMapper();
+    }
+
+    @Bean
+    @ConditionalOnMissingBean
+    public McpSyncStreamingGuard mcpModernSyncStreamingGuard(
+            McpModernServerProperties properties,
+            McpToolErrorMapper errorMapper) {
+        return new McpSyncStreamingGuard(properties.getStreaming().getDefaultTimeout(), errorMapper);
+    }
+
+    @Bean
+    @ConditionalOnMissingBean
+    public RequestStateCodec mcpModernRequestStateCodec(McpModernServerProperties properties) {
+        McpModernServerProperties.State stateProps = properties.getState();
+        String secret = stateProps.getHmacSecret();
+        byte[] keyBytes;
+        if (secret != null && !secret.isBlank()) {
+            keyBytes = secret.getBytes(StandardCharsets.UTF_8);
+            if (keyBytes.length < MIN_HMAC_KEY_BYTES) {
+                throw new IllegalStateException(
+                    "mcp.modern.server.state.hmac-secret must be at least " + MIN_HMAC_KEY_BYTES
+                        + " UTF-8 bytes (found " + keyBytes.length + ")");
+            }
+        } else if (stateProps.isAllowEphemeralKey()) {
+            keyBytes = new byte[MIN_HMAC_KEY_BYTES];
+            new SecureRandom().nextBytes(keyBytes);
+            log.warn("mcp.modern.server.state.allow-ephemeral-key=true: generated an ephemeral HMAC key; "
+                + "multi-instance stateless continuation will NOT work across nodes.");
+        } else {
+            throw new IllegalStateException(
+                "mcp.modern.server.state.hmac-secret must be configured (at least 32 UTF-8 bytes) "
+                    + "for stateless requestState signing, or explicitly set "
+                    + "mcp.modern.server.state.allow-ephemeral-key=true for local development only.");
+        }
+
+        return HmacRequestStateCodec.builder()
+            .key(keyBytes)
+            .ttl(stateProps.getTtl())
+            .principalExtractor(ctx -> {
+                Object principal = ctx.get(McpModernSecurityContextSupport.PRINCIPAL_KEY);
+                return principal != null ? String.valueOf(principal) : null;
+            })
+            .build();
+    }
+
+    @Bean
+    @ConditionalOnMissingBean
+    public McpSyncToolRepository mcpModernSyncToolRepository(
+            List<McpSyncTool> explicitTools,
+            List<McpModernToolSource> toolSources) {
+        Map<String, McpSyncTool> tools = new LinkedHashMap<>();
+
+        for (McpSyncTool tool : explicitTools) {
+            registerUniqueTool(tools, tool);
+        }
+        for (McpModernToolSource source : toolSources) {
+            for (McpSyncTool tool : source.getTools()) {
+                registerUniqueTool(tools, tool);
+            }
+        }
+
+        Map<String, McpSyncTool> immutableTools = Map.copyOf(tools);
+        return new McpSyncToolRepository() {
+            @Override
+            public ToolsPage list(McpRequestContext ctx, String cursor) {
+                return ToolsPage.of(immutableTools.values().stream().map(McpSyncTool::definition).toList());
+            }
+
+            @Override
+            public McpSyncTool find(McpRequestContext ctx, String name) {
+                return immutableTools.get(name);
+            }
+        };
+    }
+
+    private static void registerUniqueTool(Map<String, McpSyncTool> tools, McpSyncTool tool) {
+        String name = tool.definition().name();
+        if (tools.containsKey(name)) {
+            throw new IllegalStateException("Duplicate MCP tool name detected: '" + name + "'");
+        }
+        tools.put(name, tool);
+    }
+
+    @Bean
+    @ConditionalOnMissingBean
+    public McpServer mcpModernServer(
+            McpModernServerProperties properties,
+            McpJsonMapper jsonMapper,
+            RequestStateCodec requestStateCodec,
+            McpSyncToolRepository toolRepository) {
+        return McpServer.builder()
+            .serverInfo(McpSchema.Implementation.builder(
+                properties.getServerName(), properties.getServerVersion()).build())
+            .jsonMapper(jsonMapper)
+            .requestStateCodec(requestStateCodec)
+            .feature(ToolsFeature.ofSync(toolRepository))
+            .build();
+    }
+
+    @Bean
+    @ConditionalOnMissingBean
+    public HttpServletMcpTransport mcpModernHttpServletTransport(
+            McpModernServerProperties properties,
+            McpServer mcpServer,
+            McpJsonMapper jsonMapper) {
+        DefaultServerTransportSecurityValidator.Builder validatorBuilder =
+            DefaultServerTransportSecurityValidator.builder();
+        if (!properties.getAllowedOrigins().isEmpty()) {
+            validatorBuilder.allowedOrigins(properties.getAllowedOrigins());
+        }
+        if (!properties.getAllowedHosts().isEmpty()) {
+            validatorBuilder.allowedHosts(properties.getAllowedHosts());
+        }
+
+        return HttpServletMcpTransport.builder(mcpServer)
+            .endpoint(properties.getEndpoint())
+            .jsonMapper(jsonMapper)
+            .httpHeaderValidator(validatorBuilder.build())
+            .contextExtractor(req -> McpModernSecurityContextSupport.extractTransportContext())
+            .build();
+    }
+
+    @Bean(name = "mcpModernServletRegistration")
+    @ConditionalOnMissingBean(name = "mcpModernServletRegistration")
+    public ServletRegistrationBean<HttpServletMcpTransport> mcpModernServletRegistration(
+            McpModernServerProperties properties,
+            HttpServletMcpTransport transport) {
+        ServletRegistrationBean<HttpServletMcpTransport> reg =
+            new ServletRegistrationBean<>(transport, properties.getEndpoint());
+        reg.setName("mcpModernServlet");
+        reg.setAsyncSupported(true);
+        reg.setLoadOnStartup(1);
+        return reg;
+    }
+
+    @Bean(name = "mcpModernTransportLifecycle")
+    @ConditionalOnMissingBean(name = "mcpModernTransportLifecycle")
+    public SmartLifecycle mcpModernTransportLifecycle(
+            HttpServletMcpTransport transport,
+            McpServer mcpServer) {
+        AtomicBoolean running = new AtomicBoolean(false);
+        return new SmartLifecycle() {
+            @Override
+            public void start() {
+                running.set(true);
+            }
+
+            @Override
+            public void stop() {
+                if (running.compareAndSet(true, false)) {
+                    transport.closeGracefully();
+                    mcpServer.closeGracefully();
+                }
+            }
+
+            @Override
+            public boolean isRunning() {
+                return running.get();
+            }
+        };
+    }
+}
