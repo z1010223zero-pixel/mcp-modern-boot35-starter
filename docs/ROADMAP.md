@@ -2,7 +2,7 @@
 
 This project follows a strict gate-driven progression. Do **not** expand into multi-module Starter development until M0 passes all Go/No-Go criteria and independent review.
 
-## M0: Compatibility & Migration Feasibility PoC (Current Phase)
+## M0: Compatibility & Migration Feasibility PoC (Completed — Go Approved `2026-12-28`)
 
 - [x] **M0 Day 1 — `poc/host-a-vanilla`**
   - Vanilla Spring Boot `3.5.16` + Java 17 + `mcp-core:2.2.1` + `mcp-json-jackson2:2.2.1` (zero Boot BOM overrides).
@@ -13,19 +13,20 @@ This project follows a strict gate-driven progression. Do **not** expand into mu
 - [x] **M0 Day 3 — Security Boundaries & Graceful Shutdown (`HostADay3VerificationTest`)**
   - Verified explicit shared-key `HmacRequestStateCodec` cross-instance resume, wrong-key/tamper/principal/tenant/TTL rejection (`open(...) == null`), and non-confidentiality (plaintext Base64URL payload).
   - Verified real embedded Tomcat `10.1.55` graceful shutdown (`server.shutdown=graceful`) while an SSE stream is actively in-flight, confirming `step-2` + final JSON-RPC result delivery before clean context exit.
-- [ ] **M0 Go / No-Go Gate (Awaiting Dot Independent Review)**
-  - Hold M1 Starter expansion until Dot independently reviews M0 evidence and updates `dot-audit/DOT-REVIEW.md`.
+- [x] **M0 Go / No-Go Gate (Go Approved `2026-12-28`)**
+  - All M0 PoC criteria verified in sandbox, CI (`52302730625`), and Dot audits (`DOT-001`..`DOT-006`, Issue `#1` `VERIFIED`; `DOT-007` PARTIAL fix committed as `READY_FOR_REVIEW`); explicit maintainer Go sign-off recorded on `2026-12-28`.
 
 ### M0 Go / No-Go Gate Criteria
 - **Go**: Both Host A and Host B (Path B1) pass without overriding Boot 3.5.16's core BOM (`tomcat-embed-core`, `reactor-core`, `jackson-databind`), without breaking existing `@Tool` schema, AOP transactions, or security checks, and Day 3 security + graceful-shutdown checks pass independent review.
 - **No-Go**: If compatibility requires upgrading the host to Tomcat 11 / Servlet 6.1 or overriding large portions of Boot 3.5's BOM, stop Starter development and pivot to a standalone sidecar/gateway or Boot 3.5 → 4.x migration reference.
 
-## M1: Minimal Production-Grade Starter (Pending M0 Go)
+## M1: Minimal Production-Grade Starter (In Progress — Bootstrapped)
 
-- Auto-configuration under `mcp.modern.server.*`
-- Explicit opt-in tool registration + Spring AI `1.1.x` `@Tool` bridge (fail-fast duplicate detection)
-- Secure defaults (Origin validation, fail-fast shared HMAC secret in non-dev, execution-time authz hooks, sync streaming timeout/cancellation guard)
-- Optional Micrometer `Observation` & graceful shutdown integration
+- [x] Auto-configuration under `mcp.modern.server.*` (`starter/mcp-modern-boot35-starter`, `McpModernServerAutoConfiguration`, `ServletRegistrationBean` with `asyncSupported=true`, `SmartLifecycle` graceful shutdown hook)
+- [x] Explicit opt-in tool registration + optional Spring AI `1.1.x` `@Tool` bridge (`mcp.modern.server.spring-ai.bridge-enabled=true`, fail-fast duplicate detection, `McpToolErrorMapper` SPI + `DefaultMcpToolErrorMapper`)
+- [x] Secure defaults (Origin/Host validation, fail-fast shared HMAC secret `>=32` bytes unless dev-only `allow-ephemeral-key=true`, execution-time `SecurityContext` propagation, `McpSyncStreamingGuard` bounded timeout + `Future.cancel(true)`)
+- [ ] Optional Micrometer `Observation` integration & multi-node MRTR / graceful-shutdown Starter tests
+- [ ] Independent audit by Dot on `starter/mcp-modern-boot35-starter`
 
 ## M2: Conformance & Release Readiness (Pending M1)
 
