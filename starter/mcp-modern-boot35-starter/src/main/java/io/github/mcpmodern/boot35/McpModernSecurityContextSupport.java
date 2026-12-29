@@ -14,11 +14,13 @@ import java.util.concurrent.Callable;
  *
  * <p><strong>Snapshot &amp; Isolation Contract:</strong></p>
  * <ul>
- *   <li>At transport entry ({@link #extractTransportContext()}) and async handoff
- *       ({@link #captureCurrentSecurityContext()}, {@link #extractSecurityContextFromTransport(McpTransportContext)}),
- *       the helper creates a fresh, independent {@link SecurityContext} container via
- *       {@link SecurityContextHolder#createEmptyContext()} and copies the captured {@link Authentication}
- *       reference into it.</li>
+ *   <li>At transport entry ({@link #extractTransportContext()}), {@link SecurityContext#getAuthentication()}
+ *       is sampled <em>once</em> and that exact {@link Authentication} reference is used both to derive
+ *       {@link #PRINCIPAL_KEY} and to populate a fresh, independent {@link SecurityContext} container via
+ *       {@link SecurityContextHolder#createEmptyContext()}. Likewise, {@link #captureCurrentSecurityContext()}
+ *       and {@link #extractSecurityContextFromTransport(McpTransportContext)} sample
+ *       {@link SecurityContext#getAuthentication()} once into an independent container so entry principal
+ *       and async worker authentication cannot diverge even if a host context mutates during capture.</li>
  *   <li>Subsequent mutations to the host request thread's {@link SecurityContext} container
  *       (e.g., {@code setAuthentication(null)} or swapping principals during filter cleanup) cannot alter
  *       the snapshot bound to an in-flight async worker.</li>
@@ -107,7 +109,7 @@ public final class McpModernSecurityContextSupport {
             String principal = (auth != null && auth.isAuthenticated()) ? auth.getName() : "anonymous";
             Map<String, Object> values = new LinkedHashMap<>();
             values.put(PRINCIPAL_KEY, principal);
-            SecurityContext snapshot = snapshotContext(sc);
+            SecurityContext snapshot = snapshotAuthentication(auth);
             if (snapshot != null) {
                 values.put(SECURITY_CONTEXT_KEY, snapshot);
             }
@@ -126,11 +128,18 @@ public final class McpModernSecurityContextSupport {
         }
 
         private static SecurityContext snapshotContext(SecurityContext sc) {
-            if (sc == null || sc.getAuthentication() == null) {
+            if (sc == null) {
+                return null;
+            }
+            return snapshotAuthentication(sc.getAuthentication());
+        }
+
+        private static SecurityContext snapshotAuthentication(Authentication auth) {
+            if (auth == null) {
                 return null;
             }
             SecurityContext copy = SecurityContextHolder.createEmptyContext();
-            copy.setAuthentication(sc.getAuthentication());
+            copy.setAuthentication(auth);
             return copy;
         }
 

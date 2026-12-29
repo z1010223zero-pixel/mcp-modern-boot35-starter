@@ -453,4 +453,89 @@ public class McpSyncStreamingGuardReliabilityRealHttpTest {
         assertThat(((McpSchema.TextContent) ((McpSchema.CallToolResult) cleanOutcome).content().get(0)).text())
             .isEqualTo("clean:null");
     }
+
+    @Test
+    void singleSampleCapturePreventsPrincipalAndWorkerAuthenticationDivergenceWhenHostContextMutatesMidCapture()
+            throws Exception {
+        Authentication synthAlice = new UsernamePasswordAuthenticationToken(
+            "synth-alice", "N/A", java.util.List.of(new SimpleGrantedAuthority("ROLE_ORDER_WRITE")));
+        Authentication synthBob = new UsernamePasswordAuthenticationToken(
+            "synth-bob", "N/A", java.util.List.of(new SimpleGrantedAuthority("ROLE_USER")));
+
+        AtomicInteger extractReadCount = new AtomicInteger();
+        SecurityContext mutatingOnRead = new SecurityContext() {
+            @Override
+            public Authentication getAuthentication() {
+                int call = extractReadCount.incrementAndGet();
+                return call == 1 ? synthAlice : synthBob;
+            }
+
+            @Override
+            public void setAuthentication(Authentication authentication) {
+                // no-op synthetic host context
+            }
+        };
+
+        SecurityContextHolder.setContext(mutatingOnRead);
+        McpTransportContext capturedAtEntry;
+        try {
+            capturedAtEntry = McpModernSecurityContextSupport.extractTransportContext();
+        } finally {
+            SecurityContextHolder.clearContext();
+        }
+
+        // extractTransportContext must sample getAuthentication() exactly once so principal and container snapshot
+        // cannot diverge even if the host SecurityContext mutates mid-capture
+        assertThat(extractReadCount.get()).isEqualTo(1);
+        assertThat(capturedAtEntry.get(McpModernSecurityContextSupport.PRINCIPAL_KEY)).isEqualTo("synth-alice");
+        Object extractedContainer = McpModernSecurityContextSupport.extractSecurityContextFromTransport(capturedAtEntry);
+        assertThat(extractedContainer).isInstanceOf(SecurityContext.class);
+        assertThat(((SecurityContext) extractedContainer).getAuthentication()).isSameAs(synthAlice);
+
+        McpSyncResponse<McpSchema.CallToolOutcome> response = streamingGuard.execute(capturedAtEntry, () -> {
+            Authentication workerAuth = SecurityContextHolder.getContext().getAuthentication();
+            assertThat(workerAuth).isSameAs(synthAlice);
+            String principal = protectedService.readProtectedPrincipal();
+            return McpSchema.CallToolResult.builder()
+                .addContent(McpSchema.TextContent.builder("single-sample:" + principal).build())
+                .isError(false)
+                .build();
+        });
+        McpSchema.CallToolOutcome outcome =
+            ((McpSyncResponse.Streaming<McpSchema.CallToolOutcome>) response).body().run(null);
+        assertThat(((McpSchema.TextContent) ((McpSchema.CallToolResult) outcome).content().get(0)).text())
+            .isEqualTo("single-sample:synth-alice");
+
+        // Also verify captureCurrentSecurityContext() samples getAuthentication() once (never double-reading
+        // between null-check and container copy when a host context clears to null on read 2)
+        AtomicInteger captureReadCount = new AtomicInteger();
+        SecurityContext mutatingToNullOnSecondRead = new SecurityContext() {
+            @Override
+            public Authentication getAuthentication() {
+                int call = captureReadCount.incrementAndGet();
+                return call == 1 ? synthAlice : null;
+            }
+
+            @Override
+            public void setAuthentication(Authentication authentication) {
+                // no-op synthetic host context
+            }
+        };
+        SecurityContextHolder.setContext(mutatingToNullOnSecondRead);
+        Object directSnapshot;
+        try {
+            directSnapshot = McpModernSecurityContextSupport.captureCurrentSecurityContext();
+        } finally {
+            SecurityContextHolder.clearContext();
+        }
+        assertThat(captureReadCount.get()).isEqualTo(1);
+        assertThat(directSnapshot).isInstanceOf(SecurityContext.class);
+        assertThat(((SecurityContext) directSnapshot).getAuthentication()).isSameAs(synthAlice);
+
+        // Subsequent real HTTP requests remain clean
+        assertThat(callToolRaw("bob", 353, "secured_guarded"))
+            .contains(DefaultMcpToolErrorMapper.PUBLIC_ACCESS_DENIED);
+        assertThat(callToolRaw("alice", 354, "secured_guarded"))
+            .contains("secured:alice");
+    }
 }
