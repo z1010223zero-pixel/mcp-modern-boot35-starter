@@ -237,3 +237,14 @@ M1 独立制品接入及两项原缺陷实质闭合；新增队列 P2 与上述�
 - **DOT-015 · P2 · OPEN**：[ #2 异步身份一致性](https://github.com/z1010223zero-pixel/mcp-modern-boot35-starter/issues/2)。明确快照与执行时语义，补宿主可变上下文及独立容器的合成验证。默认 ThreadLocal clearContext 本身不改变原对象，不能断言生产越权；未观察越权。
 - **DOT-016 · P2 · OPEN**：[ #3 流式观测关联缺失](https://github.com/z1010223zero-pixel/mcp-modern-boot35-starter/issues/3)，宿主替换过滤器且流式 body 未执行时缺少明确生命周期结束路径；用合成 start/stop 恰一次回归，非已实测堆泄漏。
 - 不采纳“等待异步返回值”：官方 Java SDK v2.2.1 的 closeGracefully 返回 void，PoC /mcp 已要求认证；测试 gate 的示例边界可文档说明，不作为生产安全缺陷。#1 保持关闭。DOT014 新验收器变更待本轮完整审计核验，本次未独立执行新增用例。
+
+## 审核记录 019 · 2026-12-29 10:26（UTC+8）
+
+审核对象：[main@69d2823](https://github.com/z1010223zero-pixel/mcp-modern-boot35-starter/commit/69d282371a64884852e37a36860ec80417ced93c)，完整 SHA `69d282371a64884852e37a36860ec80417ced93c`；独立模型 GPT-6.2 Astra Ultra。相对上一完整审查 main@1344a31 向前4、落后0，8文件；基础保护和可信审计链无异常。[CI 52432018574/job162193657669](https://github.com/z1010223zero-pixel/mcp-modern-boot35-starter/actions/runs/52432018574/job/162193657669) exact checkout，JDK17 Host A14+B1 9+Starter29（guard5、observation8）+独立 JAR consumer5=57/57，0失败/跳过，三模块各5项正常生产 JAR BOM。仅独立源码及已有CI核查，未本地重跑。
+
+- **DOT-014 · VERIFIED（原约定的制品与验收器范围）**：ConsumerMinimalClasspathRealHttpTest:247–269 由属性类 CodeSource 精确打开 JAR 标准 metadata；:273–329 校验存在和 JSON 类型，:332–419 覆盖5组/15属性含 Duration 及明确缺省；:428–458 三个原负控制（缺零默认、字符串化布尔、重复名称）在 packaged consumer CI 通过。现有制品值无误。额外低优先建议整数节点比较加入可转换范围约束和越界负例，不宣称任意无界整数验证。IDE 实机自动完成仍待验。
+- **DOT-015 · PARTIAL / [#2](https://github.com/z1010223zero-pixel/mcp-modern-boot35-starter/issues/2) OPEN**：已完成捕获后宿主容器变化的快照隔离；GuardReliabilityRealHttpTest:382–454 合成授权受控 worker 执行、宿主变更后保持原身份、真实后续 HTTP 与池清理通过。入口身份和工作线程的认证引用仍应保证同一次一致采样，补捕获期间可变宿主上下文边界的合成回归；容器快照不等于深复制或实时外部撤销。已补[验证评论](https://github.com/z1010223zero-pixel/mcp-modern-boot35-starter/issues/2#issuecomment-8171702340)，未观察实际越权。
+- **DOT-016 · VERIFIED / [#3](https://github.com/z1010223zero-pixel/mcp-modern-boot35-starter/issues/3) CLOSED**：Filter:75–82 返回清理关联结果；Customizer:63–96,132–135 未关联时 handoff 立即按 detached 结束，body 后续执行由独立观测 finally 完成。ObsRealHttpTest:476–559,1265–1318 替换 Filter 的真实 HTTP 自定义放弃路径 406、未执行 body、1起1止0活动；实际 SDK /mcp 成功、起止平衡0活动。并非 SDK 原生放弃路径或任意容器/第三方 exporter 全覆盖。[验证评论](https://github.com/z1010223zero-pixel/mcp-modern-boot35-starter/issues/3#issuecomment-8171701314) 已回读后结案。
+- DOT001–013 原限定范围维持，#1 closed。真实跨 OS 进程、MCP 取消/跨线程边界、适用 conformance 与执行时授权撤销/业务幂等仍待。无发布批准。
+
+本轮仅维护独立审计文档和已授权 Issue。
