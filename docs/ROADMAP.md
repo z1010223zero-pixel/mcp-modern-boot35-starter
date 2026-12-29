@@ -33,7 +33,7 @@ This project follows a strict gate-driven progression. Do **not** expand into mu
 
 ## M2: Conformance & Release Readiness (In Progress)
 
-- [x] Starter-level MCP `2026-07-28` protocol conformance & official `McpClient.sync` interoperability test suite (`McpModernProtocolConformanceRealHttpTest`: official client `discover`/`tools/list`/JSON `tools/call`/gate-latched SSE progress/business error/unlisted tool, real HTTP `401`/`403`/`421` raw-TCP Host/`405`/`400` Accept, and exact JSON-RPC error envelopes `-32700`/`-32020`/`-32601` (`404`)/`-32602`/`-32022`/`isError=true`)
+- [x] Starter-level internal MCP `2026-07-28` protocol integration & official `McpClient.sync` interoperability test suite (`McpModernProtocolConformanceRealHttpTest` `4/4`: official client `discover`/`tools/list`/JSON `tools/call`/gate-latched SSE progress/business error/unlisted tool, real HTTP host-enforced `401`/`403` Origin/`421` raw-TCP Host/`405` GET+DELETE/same-request `Content-Type: application/json` (`200`) vs `text/plain` (`415`), strict zero-coercion JSON-RPC error envelopes with independent literals `-32700`/`-32020`/`-32601` (`404`)/`-32602`/`-32022`/`isError=true`, and 6 negative verifier controls; `DOT-017` `READY_FOR_REVIEW`; does not replace external official conformance runner)
 - [ ] End-to-end migration demo on a realistic Spring Boot 3.5 application
 - [ ] Official external MCP `2026-07-28` Conformance Test Runner verification against the Starter
 - [ ] Release checklist (no automatic publishing without explicit human approval)
