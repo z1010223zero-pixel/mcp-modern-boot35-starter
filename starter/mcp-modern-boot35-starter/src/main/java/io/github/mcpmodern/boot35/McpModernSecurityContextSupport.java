@@ -11,6 +11,22 @@ import java.util.concurrent.Callable;
 
 /**
  * Optional Spring Security integration helper. Loaded only when Spring Security is on the classpath.
+ *
+ * <p><strong>Snapshot &amp; Isolation Contract:</strong></p>
+ * <ul>
+ *   <li>At transport entry ({@link #extractTransportContext()}) and async handoff
+ *       ({@link #captureCurrentSecurityContext()}, {@link #extractSecurityContextFromTransport(McpTransportContext)}),
+ *       the helper creates a fresh, independent {@link SecurityContext} container via
+ *       {@link SecurityContextHolder#createEmptyContext()} and copies the captured {@link Authentication}
+ *       reference into it.</li>
+ *   <li>Subsequent mutations to the host request thread's {@link SecurityContext} container
+ *       (e.g., {@code setAuthentication(null)} or swapping principals during filter cleanup) cannot alter
+ *       the snapshot bound to an in-flight async worker.</li>
+ *   <li>This is a container-level snapshot preserving the captured {@link Authentication} reference and
+ *       granted authorities as of capture time—it is <em>not</em> a deep copy of arbitrary custom
+ *       {@link Authentication} object internals, nor does it perform live external token/account revocation
+ *       re-checks during execution.</li>
+ * </ul>
  */
 public final class McpModernSecurityContextSupport {
 
@@ -45,7 +61,7 @@ public final class McpModernSecurityContextSupport {
         if (!SPRING_SECURITY_PRESENT || transportContext == null) {
             return null;
         }
-        return transportContext.get(SECURITY_CONTEXT_KEY);
+        return SecurityDelegate.snapshotFromTransport(transportContext.get(SECURITY_CONTEXT_KEY));
     }
 
     public static <T> T runWithTransportSecurityContext(McpTransportContext transportContext, Callable<T> action)
@@ -53,7 +69,10 @@ public final class McpModernSecurityContextSupport {
         if (!SPRING_SECURITY_PRESENT || transportContext == null) {
             return action.call();
         }
-        return SecurityDelegate.runWithContext(transportContext.get(SECURITY_CONTEXT_KEY), action, false);
+        return SecurityDelegate.runWithContext(
+            SecurityDelegate.snapshotFromTransport(transportContext.get(SECURITY_CONTEXT_KEY)),
+            action,
+            false);
     }
 
     /**
@@ -66,7 +85,10 @@ public final class McpModernSecurityContextSupport {
         if (!SPRING_SECURITY_PRESENT) {
             return action.call();
         }
-        return SecurityDelegate.runWithContext(capturedSecurityContext, action, true);
+        return SecurityDelegate.runWithContext(
+            SecurityDelegate.snapshotFromTransport(capturedSecurityContext),
+            action,
+            true);
     }
 
     private static boolean isClassPresent(String className) {
@@ -85,14 +107,25 @@ public final class McpModernSecurityContextSupport {
             String principal = (auth != null && auth.isAuthenticated()) ? auth.getName() : "anonymous";
             Map<String, Object> values = new LinkedHashMap<>();
             values.put(PRINCIPAL_KEY, principal);
-            if (sc != null) {
-                values.put(SECURITY_CONTEXT_KEY, sc);
+            SecurityContext snapshot = snapshotContext(sc);
+            if (snapshot != null) {
+                values.put(SECURITY_CONTEXT_KEY, snapshot);
             }
             return McpTransportContext.create(values);
         }
 
         private static Object captureCurrent() {
-            SecurityContext sc = SecurityContextHolder.getContext();
+            return snapshotContext(SecurityContextHolder.getContext());
+        }
+
+        private static SecurityContext snapshotFromTransport(Object raw) {
+            if (raw instanceof SecurityContext sc) {
+                return snapshotContext(sc);
+            }
+            return null;
+        }
+
+        private static SecurityContext snapshotContext(SecurityContext sc) {
             if (sc == null || sc.getAuthentication() == null) {
                 return null;
             }

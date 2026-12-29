@@ -4,6 +4,7 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import io.modelcontextprotocol.json.McpJsonMapper;
 import io.modelcontextprotocol.modern.McpSchema;
+import io.modelcontextprotocol.modern.server.McpSyncResponse;
 import io.modelcontextprotocol.modern.server.feature.McpSyncTool;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -18,7 +19,11 @@ import org.springframework.security.config.annotation.method.configuration.Enabl
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configurers.AbstractHttpConfigurer;
 import org.springframework.security.config.http.SessionCreationPolicy;
+import io.modelcontextprotocol.common.McpTransportContext;
+import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.Authentication;
+import org.springframework.security.core.authority.SimpleGrantedAuthority;
+import org.springframework.security.core.context.SecurityContext;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.core.userdetails.User;
 import org.springframework.security.core.userdetails.UserDetailsService;
@@ -78,6 +83,9 @@ public class McpSyncStreamingGuardReliabilityRealHttpTest {
 
     @Autowired
     private McpSyncStreamingGuard streamingGuard;
+
+    @Autowired
+    private ProtectedStreamingService protectedService;
 
     @Service
     public static class ProtectedStreamingService {
@@ -370,5 +378,79 @@ public class McpSyncStreamingGuardReliabilityRealHttpTest {
         assertThat(standalone.isShutdown()).isTrue();
         assertThat(standalone.isTerminated()).isTrue();
         running.get(2, TimeUnit.SECONDS);
+    }
+
+    @Test
+    void mutableHostSecurityContextIsIsolatedFromTransportEntryToAsyncExecutionAndSubsequentRequests() throws Exception {
+        Authentication synthAlice = new UsernamePasswordAuthenticationToken(
+            "synth-alice", "N/A", java.util.List.of(new SimpleGrantedAuthority("ROLE_ORDER_WRITE")));
+        Authentication synthBob = new UsernamePasswordAuthenticationToken(
+            "synth-bob", "N/A", java.util.List.of(new SimpleGrantedAuthority("ROLE_USER")));
+
+        SecurityContext hostMutableContext = SecurityContextHolder.createEmptyContext();
+        hostMutableContext.setAuthentication(synthAlice);
+        SecurityContextHolder.setContext(hostMutableContext);
+        McpTransportContext capturedAtEntry;
+        try {
+            capturedAtEntry = McpModernSecurityContextSupport.extractTransportContext();
+        } finally {
+            // Simulate a host filter mutating its own SecurityContext container to another user & clearing ThreadLocal
+            // BEFORE the async streaming body runs
+            hostMutableContext.setAuthentication(synthBob);
+            SecurityContextHolder.clearContext();
+        }
+
+        assertThat(capturedAtEntry.get(McpModernSecurityContextSupport.PRINCIPAL_KEY)).isEqualTo("synth-alice");
+        Object extractedContainer = McpModernSecurityContextSupport.extractSecurityContextFromTransport(capturedAtEntry);
+        assertThat(extractedContainer).isInstanceOf(SecurityContext.class);
+        assertThat(extractedContainer).isNotSameAs(hostMutableContext);
+
+        // Execute async guarded work using transportContext captured at entry -> must still observe synth-alice
+        // (same Authentication reference & ROLE_ORDER_WRITE authority), unaffected by hostMutableContext mutation
+        McpSyncResponse<McpSchema.CallToolOutcome> response = streamingGuard.execute(capturedAtEntry, () -> {
+            Authentication workerAuth = SecurityContextHolder.getContext().getAuthentication();
+            assertThat(workerAuth).isSameAs(synthAlice);
+            String principal = protectedService.readProtectedPrincipal();
+            return McpSchema.CallToolResult.builder()
+                .addContent(McpSchema.TextContent.builder("isolated:" + principal).build())
+                .isError(false)
+                .build();
+        });
+        assertThat(response).isInstanceOf(McpSyncResponse.Streaming.class);
+        McpSchema.CallToolOutcome outcome =
+            ((McpSyncResponse.Streaming<McpSchema.CallToolOutcome>) response).body().run(null);
+        assertThat(outcome).isInstanceOf(McpSchema.CallToolResult.class);
+        assertThat(((McpSchema.TextContent) ((McpSchema.CallToolResult) outcome).content().get(0)).text())
+            .isEqualTo("isolated:synth-alice");
+
+        // Also verify mutating hostMutableContext to null after capture does not affect a second guarded execution
+        hostMutableContext.setAuthentication(null);
+        McpSyncResponse<McpSchema.CallToolOutcome> responseAfterNull = streamingGuard.execute(capturedAtEntry, () -> {
+            String principal = protectedService.readProtectedPrincipal();
+            return McpSchema.CallToolResult.builder()
+                .addContent(McpSchema.TextContent.builder("after-null:" + principal).build())
+                .isError(false)
+                .build();
+        });
+        McpSchema.CallToolOutcome outcomeAfterNull =
+            ((McpSyncResponse.Streaming<McpSchema.CallToolOutcome>) responseAfterNull).body().run(null);
+        assertThat(((McpSchema.TextContent) ((McpSchema.CallToolResult) outcomeAfterNull).content().get(0)).text())
+            .isEqualTo("after-null:synth-alice");
+
+        // Subsequent real HTTP requests & unauthenticated worker reuse have zero cross-request contamination
+        assertThat(callToolRaw("bob", 351, "secured_guarded"))
+            .contains(DefaultMcpToolErrorMapper.PUBLIC_ACCESS_DENIED);
+        assertThat(callToolRaw("alice", 352, "secured_guarded"))
+            .contains("secured:alice");
+        SecurityContextHolder.clearContext();
+        McpSchema.CallToolOutcome cleanOutcome = streamingGuard.runBounded(Duration.ofSeconds(2), () -> {
+            Authentication auth = SecurityContextHolder.getContext().getAuthentication();
+            return McpSchema.CallToolResult.builder()
+                .addContent(McpSchema.TextContent.builder(auth == null ? "clean:null" : "leaked:" + auth.getName()).build())
+                .isError(false)
+                .build();
+        });
+        assertThat(((McpSchema.TextContent) ((McpSchema.CallToolResult) cleanOutcome).content().get(0)).text())
+            .isEqualTo("clean:null");
     }
 }

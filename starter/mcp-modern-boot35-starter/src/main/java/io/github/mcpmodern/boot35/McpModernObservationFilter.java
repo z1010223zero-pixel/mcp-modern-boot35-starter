@@ -72,11 +72,13 @@ public class McpModernObservationFilter implements Filter {
      * Registers a cleanup callback tied to the current HTTP request's observation lifecycle so that
      * any streaming child observation whose body never executes is stopped cleanly when the request ends.
      */
-    static void registerUnfinishedStreamCleanup(Runnable cleanup) {
+    static boolean registerUnfinishedStreamCleanup(Runnable cleanup) {
         ConcurrentLinkedQueue<Runnable> cleanups = ACTIVE_CLEANUPS.get();
         if (cleanups != null && cleanup != null) {
             cleanups.add(cleanup);
+            return true;
         }
+        return false;
     }
 
     @Override

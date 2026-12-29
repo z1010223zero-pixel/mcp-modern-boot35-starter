@@ -473,6 +473,91 @@ class McpModernObservationRealHttpTest {
         }
     }
 
+    /**
+     * Real embedded Tomcat app where the host replaces mcpModernObservationFilterRegistration with a
+     * custom pass-through Filter (bypassing McpModernObservationFilter's request cleanup association),
+     * verifying DOT-016 deterministic start/stop for both abandoned and executed streaming tool bodies.
+     */
+    @Configuration
+    @EnableAutoConfiguration(exclude = {SecurityAutoConfiguration.class})
+    static class HostReplacedFilterApp {
+
+        @Bean
+        RecordingObservationHandler recordingHandler() {
+            return new RecordingObservationHandler();
+        }
+
+        @Bean
+        ObservationRegistry observationRegistry(RecordingObservationHandler handler) {
+            ObservationRegistry registry = ObservationRegistry.create();
+            registry.observationConfig().observationHandler(handler);
+            return registry;
+        }
+
+        @Bean
+        AtomicBoolean detachedAbandonedBodyExecuted() {
+            return new AtomicBoolean(false);
+        }
+
+        @Bean(name = "mcpModernObservationFilterRegistration")
+        FilterRegistrationBean<jakarta.servlet.Filter> customHostFilter() {
+            FilterRegistrationBean<jakarta.servlet.Filter> reg = new FilterRegistrationBean<>(
+                (request, response, chain) -> chain.doFilter(request, response));
+            reg.setName("customHostObservationFilter");
+            reg.addUrlPatterns("/mcp", "/mcp-detached/*");
+            reg.setAsyncSupported(true);
+            return reg;
+        }
+
+        @Bean
+        McpSyncTool detachedRunningStreamTool(McpJsonMapper jsonMapper) {
+            return McpSyncTool.of(
+                McpSchema.Tool.builder("detached_stream_ok", jsonMapper, "{\"type\":\"object\",\"properties\":{}}")
+                    .description("Streaming tool running under host-replaced filter").build(),
+                (ctx, req) -> McpSyncResponse.streaming(notifier -> {
+                    notifier.progress(1.0, 1.0, "detached-step-1");
+                    return McpSchema.CallToolResult.builder()
+                        .addContent(McpSchema.TextContent.builder("detached-stream-done").build())
+                        .isError(false)
+                        .build();
+                })
+            );
+        }
+
+        @Bean
+        ServletRegistrationBean<HttpServlet> detachedAbandonServlet(
+                McpModernToolCustomizer customizer,
+                McpJsonMapper jsonMapper,
+                AtomicBoolean detachedAbandonedBodyExecuted) {
+            McpSyncTool wrappedTool = customizer.customize(McpSyncTool.of(
+                McpSchema.Tool.builder("detached_abandon_stream", jsonMapper, "{\"type\":\"object\",\"properties\":{}}")
+                    .description("Streaming tool whose body is abandoned without McpModernObservationFilter").build(),
+                (ctx, req) -> McpSyncResponse.streaming(notifier -> {
+                    detachedAbandonedBodyExecuted.set(true);
+                    return McpSchema.CallToolResult.builder()
+                        .addContent(McpSchema.TextContent.builder("never-runs").build())
+                        .isError(false)
+                        .build();
+                })
+            ));
+            HttpServlet servlet = new HttpServlet() {
+                @Override
+                protected void doPost(HttpServletRequest req, HttpServletResponse resp) throws IOException {
+                    McpSyncResponse<McpSchema.CallToolOutcome> response =
+                        wrappedTool.handler().call(null, null);
+                    assertThat(response).isInstanceOf(McpSyncResponse.Streaming.class);
+                    // Abandon streaming body without ever invoking streaming.body().run(...)
+                    resp.setStatus(HttpServletResponse.SC_NOT_ACCEPTABLE);
+                    resp.setContentType("application/json");
+                    resp.getWriter().write("{\"error\":\"detached_abandoned\"}");
+                }
+            };
+            ServletRegistrationBean<HttpServlet> reg = new ServletRegistrationBean<>(servlet, "/mcp-detached/*");
+            reg.setName("detachedAbandonServlet");
+            return reg;
+        }
+    }
+
     private static void assertZeroSensitiveDataLeakage(RecordedObservation obs, String... syntheticMarkers) {
         assertThat(obs.highCardinalityTags()).isEmpty();
         assertThat(obs.contextualName()).isNull();
@@ -1174,6 +1259,64 @@ class McpModernObservationRealHttpTest {
             assertThat(handler.completed.get(0).lowCardinalityTags())
                 .containsEntry("http.status", "200")
                 .containsEntry("outcome", "SUCCESS");
+        }
+    }
+
+    @Test
+    void hostReplacedFilterDeterministicallyClosesAbandonedStreamObservationAndPreservesRunningStream() throws Exception {
+        try (ConfigurableApplicationContext ctx = new SpringApplicationBuilder(HostReplacedFilterApp.class)
+            .run(
+                "--server.port=0",
+                "--mcp.modern.server.state.hmac-secret=" + SHARED_HMAC_SECRET
+            )) {
+            int port = ((ServletWebServerApplicationContext) ctx).getWebServer().getPort();
+            RecordingObservationHandler handler = ctx.getBean(RecordingObservationHandler.class);
+            AtomicBoolean bodyExecuted = ctx.getBean(AtomicBoolean.class);
+            HttpClient http = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(5)).build();
+
+            // 1. Host replaced McpModernObservationFilter + streaming body abandoned -> exact 1 start / 1 stop, 0 active
+            handler.reset();
+            bodyExecuted.set(false);
+            HttpResponse<String> abandonResp = http.send(
+                HttpRequest.newBuilder()
+                    .uri(URI.create("http://127.0.0.1:" + port + "/mcp-detached/abandon-stream"))
+                    .timeout(Duration.ofSeconds(5))
+                    .POST(HttpRequest.BodyPublishers.ofString("{}"))
+                    .build(),
+                HttpResponse.BodyHandlers.ofString()
+            );
+            assertThat(abandonResp.statusCode()).isEqualTo(406);
+            assertThat(bodyExecuted.get()).isFalse();
+            assertThat(handler.startedCount.get()).isEqualTo(1);
+            assertThat(handler.stoppedCount.get()).isEqualTo(1);
+            assertThat(handler.activeCount.get()).isZero();
+            assertThat(handler.completed).hasSize(1);
+            RecordedObservation detachedObs = handler.completed.get(0);
+            assertThat(detachedObs.name()).isEqualTo(McpModernToolObservationCustomizer.OBSERVATION_NAME);
+            assertThat(detachedObs.lowCardinalityTags())
+                .containsEntry("mcp.tool.name", "detached_abandon_stream")
+                .containsEntry("mcp.tool.mode", "streaming")
+                .containsEntry("mcp.tool.outcome", "detached");
+
+            // 2. Same host-replaced-filter app + normal real /mcp streaming tool execution -> balanced start/stop, 0 active
+            handler.reset();
+            String streamReq = """
+                {"jsonrpc":"2.0","id":401,"method":"tools/call","params":{"name":"detached_stream_ok","arguments":{},"_meta":{"io.modelcontextprotocol/protocolVersion":"%s","io.modelcontextprotocol/clientCapabilities":{},"progressToken":"det-tok-1"}}}
+                """.formatted(PROTOCOL_VERSION);
+            HttpResponse<String> streamResp = postMcp(http, port, PROTOCOL_VERSION, "tools/call", "detached_stream_ok", streamReq);
+            assertThat(streamResp.statusCode()).isEqualTo(200);
+            assertThat(streamResp.body()).contains("detached-stream-done");
+            awaitStopped(handler, 2);
+            assertThat(handler.activeCount.get()).isZero();
+            assertThat(handler.startedCount.get()).isEqualTo(handler.stoppedCount.get());
+            assertThat(handler.completed)
+                .anySatisfy(obs -> {
+                    assertThat(obs.name()).isEqualTo(McpModernToolObservationCustomizer.OBSERVATION_NAME);
+                    assertThat(obs.lowCardinalityTags())
+                        .containsEntry("mcp.tool.name", "detached_stream_ok")
+                        .containsEntry("mcp.tool.mode", "streaming")
+                        .containsEntry("mcp.tool.outcome", "success");
+                });
         }
     }
 }
