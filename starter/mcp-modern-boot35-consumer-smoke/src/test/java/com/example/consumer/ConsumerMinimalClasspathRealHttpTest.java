@@ -301,6 +301,9 @@ public class ConsumerMinimalClasspathRealHttpTest {
         assertThat(val.isIntegralNumber())
             .as("defaultValue for %s must be a JSON integral number, got %s", propertyName, val.getNodeType())
             .isTrue();
+        assertThat(val.canConvertToInt())
+            .as("defaultValue for %s must fit in 32-bit int range, got %s", propertyName, val)
+            .isTrue();
         assertThat(val.intValue()).as("defaultValue for %s", propertyName).isEqualTo(expected);
     }
 
@@ -455,6 +458,16 @@ public class ConsumerMinimalClasspathRealHttpTest {
         ArrayNode propsArray = (ArrayNode) duplicateProp.path("properties");
         propsArray.add(propsArray.get(0).deepCopy());
         assertThatThrownBy(() -> verifyStandardMetadata(duplicateProp, defaults))
+            .isInstanceOf(AssertionError.class);
+
+        // Negative control 4: out-of-range 64-bit integer (1L << 32 wraps to 0 on intValue()) must fail
+        JsonNode overflowInt = baseline.deepCopy();
+        for (JsonNode prop : overflowInt.path("properties")) {
+            if ("mcp.modern.server.streaming.max-queue-capacity".equals(prop.path("name").asText())) {
+                ((ObjectNode) prop).put("defaultValue", 1L << 32);
+            }
+        }
+        assertThatThrownBy(() -> verifyStandardMetadata(overflowInt, defaults))
             .isInstanceOf(AssertionError.class);
     }
 }

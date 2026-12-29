@@ -20,7 +20,7 @@ This project follows a strict gate-driven progression. Do **not** expand into mu
 - **Go**: Both Host A and Host B (Path B1) pass without overriding Boot 3.5.16's core BOM (`tomcat-embed-core`, `reactor-core`, `jackson-databind`), without breaking existing `@Tool` schema, AOP transactions, or security checks, and Day 3 security + graceful-shutdown checks pass independent review.
 - **No-Go**: If compatibility requires upgrading the host to Tomcat 11 / Servlet 6.1 or overriding large portions of Boot 3.5's BOM, stop Starter development and pivot to a standalone sidecar/gateway or Boot 3.5 → 4.x migration reference.
 
-## M1: Minimal Production-Grade Starter (In Progress — Bootstrapped)
+## M1: Minimal Production-Grade Starter (Completed — All Dot Audits Verified)
 
 - [x] Auto-configuration under `mcp.modern.server.*` (`starter/mcp-modern-boot35-starter`, `McpModernServerAutoConfiguration`, `ServletRegistrationBean` with `asyncSupported=true`, `SmartLifecycle` graceful shutdown hook)
 - [x] Explicit opt-in tool registration + optional Spring AI `1.1.x` `@Tool` bridge (`mcp.modern.server.spring-ai.bridge-enabled=true`, fail-fast duplicate detection, `McpToolErrorMapper` SPI + `DefaultMcpToolErrorMapper`)
@@ -29,10 +29,11 @@ This project follows a strict gate-driven progression. Do **not** expand into mu
 - [x] Starter-level multi-node HTTP MRTR continuation & real Spring Boot container graceful shutdown under active in-flight SSE (`McpModernStarterMultiNodeAndShutdownRealHttpTest`, `SmartLifecycle` phase `0` stopping after Tomcat drain)
 - [x] Optional Micrometer `Observation` integration (`McpModernObservationAutoConfiguration`, `McpModernObservationFilter`, `McpModernToolObservationCustomizer`, `McpModernToolCustomizer` SPI; strictly allowlisted low-cardinality tags, zero PII/argument capture, async SSE lifecycle, `mcp.modern.server.observation.enabled`, verified by `McpModernObservationRealHttpTest`)
 - [x] Packaged Spring Boot configuration metadata (`META-INF/spring-configuration-metadata.json` covering all 15 `mcp.modern.server.*` properties, verified against `McpModernServerProperties` defaults in `mcp-modern-boot35-consumer-smoke`)
-- [ ] Independent audit by Dot on `starter/mcp-modern-boot35-starter` (`DOT-008`..`DOT-014` & `DOT-016` verified; `DOT-015` single-sample follow-up pending Dot re-check)
+- [x] Independent audit by Dot on `starter/mcp-modern-boot35-starter` (`DOT-008`..`DOT-016` & Issues `#2`/`#3` all `VERIFIED` / `CLOSED` as of `origin/dot-audit@d9f10ec5da0d15066b44f7602cb323bb35df1c01`)
 
-## M2: Conformance & Release Readiness (Pending M1)
+## M2: Conformance & Release Readiness (In Progress)
 
-- End-to-end migration demo on a realistic Spring Boot 3.5 application
-- Official MCP `2026-07-28` server Conformance Test Suite verification against the Starter
-- Release checklist (no automatic publishing without explicit human approval)
+- [x] Starter-level MCP `2026-07-28` protocol conformance & official `McpClient.sync` interoperability test suite (`McpModernProtocolConformanceRealHttpTest`: official client `discover`/`tools/list`/JSON `tools/call`/gate-latched SSE progress/business error/unlisted tool, real HTTP `401`/`403`/`421` raw-TCP Host/`405`/`400` Accept, and exact JSON-RPC error envelopes `-32700`/`-32020`/`-32601` (`404`)/`-32602`/`-32022`/`isError=true`)
+- [ ] End-to-end migration demo on a realistic Spring Boot 3.5 application
+- [ ] Official external MCP `2026-07-28` Conformance Test Runner verification against the Starter
+- [ ] Release checklist (no automatic publishing without explicit human approval)

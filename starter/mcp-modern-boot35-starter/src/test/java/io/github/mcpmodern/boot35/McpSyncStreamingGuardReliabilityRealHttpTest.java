@@ -423,17 +423,33 @@ public class McpSyncStreamingGuardReliabilityRealHttpTest {
         assertThat(((McpSchema.TextContent) ((McpSchema.CallToolResult) outcome).content().get(0)).text())
             .isEqualTo("isolated:synth-alice");
 
-        // Also verify mutating hostMutableContext to null after capture does not affect a second guarded execution
+        // Also verify mutating hostMutableContext to null after capture does not affect a second guarded execution.
+        // With max-concurrency=1 and max-queue-capacity=0 (SynchronousQueue), Future.get() unblocks before the
+        // worker thread finishes its finally block and returns to idle; retry briefly if the single slot is still
+        // being reclaimed so this assertion is deterministic.
         hostMutableContext.setAuthentication(null);
-        McpSyncResponse<McpSchema.CallToolOutcome> responseAfterNull = streamingGuard.execute(capturedAtEntry, () -> {
-            String principal = protectedService.readProtectedPrincipal();
-            return McpSchema.CallToolResult.builder()
-                .addContent(McpSchema.TextContent.builder("after-null:" + principal).build())
-                .isError(false)
-                .build();
-        });
-        McpSchema.CallToolOutcome outcomeAfterNull =
-            ((McpSyncResponse.Streaming<McpSchema.CallToolOutcome>) responseAfterNull).body().run(null);
+        McpSchema.CallToolOutcome outcomeAfterNull = null;
+        long deadlineNanos = System.nanoTime() + Duration.ofSeconds(2).toNanos();
+        while (System.nanoTime() < deadlineNanos) {
+            McpSyncResponse<McpSchema.CallToolOutcome> responseAfterNull = streamingGuard.execute(capturedAtEntry, () -> {
+                String principal = protectedService.readProtectedPrincipal();
+                return McpSchema.CallToolResult.builder()
+                    .addContent(McpSchema.TextContent.builder("after-null:" + principal).build())
+                    .isError(false)
+                    .build();
+            });
+            outcomeAfterNull = ((McpSyncResponse.Streaming<McpSchema.CallToolOutcome>) responseAfterNull).body().run(null);
+            if (outcomeAfterNull instanceof McpSchema.CallToolResult result
+                    && result.isError()
+                    && !result.content().isEmpty()
+                    && result.content().get(0) instanceof McpSchema.TextContent tc
+                    && tc.text().contains("STREAM_OVERLOADED")) {
+                Thread.sleep(5);
+                continue;
+            }
+            break;
+        }
+        assertThat(outcomeAfterNull).isInstanceOf(McpSchema.CallToolResult.class);
         assertThat(((McpSchema.TextContent) ((McpSchema.CallToolResult) outcomeAfterNull).content().get(0)).text())
             .isEqualTo("after-null:synth-alice");
 
