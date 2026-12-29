@@ -385,7 +385,7 @@ public class ConsumerMinimalClasspathRealHttpTest {
         expectedTypes.put("mcp.modern.server.allowed-origins", "java.util.List<java.lang.String>");
         expectedTypes.put("mcp.modern.server.allowed-hosts", "java.util.List<java.lang.String>");
         expectedTypes.put("mcp.modern.server.state.hmac-secret", "java.lang.String");
-        expectedTypes.put("mcp.modern.server.state.previous-hmac-secrets", "java.util.List<java.lang.String>");
+        expectedTypes.put("mcp.modern.server.state.verification-hmac-secrets", "java.util.List<java.lang.String>");
         expectedTypes.put("mcp.modern.server.state.allow-ephemeral-key", "java.lang.Boolean");
         expectedTypes.put("mcp.modern.server.state.ttl", "java.time.Duration");
         expectedTypes.put("mcp.modern.server.spring-ai.bridge-enabled", "java.lang.Boolean");
@@ -412,7 +412,7 @@ public class ConsumerMinimalClasspathRealHttpTest {
 
         assertThat(byName.get("mcp.modern.server.state.hmac-secret").has("defaultValue")).isFalse();
         assertThat(defaults.getState().getHmacSecret()).isNull();
-        assertStringListDefault(byName, "mcp.modern.server.state.previous-hmac-secrets", defaults.getState().getPreviousHmacSecrets());
+        assertStringListDefault(byName, "mcp.modern.server.state.verification-hmac-secrets", defaults.getState().getVerificationHmacSecrets());
 
         assertBooleanDefault(byName, "mcp.modern.server.state.allow-ephemeral-key", defaults.getState().isAllowEphemeralKey());
         assertDurationDefault(byName, "mcp.modern.server.state.ttl", defaults.getState().getTtl());

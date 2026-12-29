@@ -83,9 +83,9 @@
       "sourceType": "io.github.mcpmodern.boot35.McpModernServerProperties$State"
     },
     {
-      "name": "mcp.modern.server.state.previous-hmac-secrets",
+      "name": "mcp.modern.server.state.verification-hmac-secrets",
       "type": "java.util.List<java.lang.String>",
-      "description": "Optional ordered list of retired/previous HMAC secrets (each at least 32 UTF-8 bytes) still accepted for opening in-flight requestState tokens during zero-downtime key rotation. New tokens are always sealed with hmac-secret.",
+      "description": "Optional ordered list of additional HMAC secrets (each at least 32 UTF-8 bytes) accepted for verifying requestState tokens during 3-phase zero-downtime key rotation: (1) pre-stage NEW here while sealing with OLD, (2) switch hmac-secret=NEW and keep OLD here during mixed rollout, (3) remove OLD after ttl elapses.",
       "sourceType": "io.github.mcpmodern.boot35.McpModernServerProperties$State",
       "defaultValue": []
     },

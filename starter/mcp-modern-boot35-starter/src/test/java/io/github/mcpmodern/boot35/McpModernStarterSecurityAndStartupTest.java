@@ -87,37 +87,37 @@ class McpModernStarterSecurityAndStartupTest {
     }
 
     @Test
-    void failsFastWhenPreviousHmacSecretIsShorterThan32Bytes() {
+    void failsFastWhenVerificationHmacSecretIsShorterThan32Bytes() {
         assertThatThrownBy(() -> new SpringApplicationBuilder(MinimalApp.class)
             .run(
                 "--server.port=0",
                 "--mcp.modern.server.state.hmac-secret=0123456789abcdef0123456789abcdef",
-                "--mcp.modern.server.state.previous-hmac-secrets[0]=too-short"))
+                "--mcp.modern.server.state.verification-hmac-secrets[0]=too-short"))
             .hasRootCauseInstanceOf(IllegalStateException.class)
             .rootCause()
-            .hasMessageContaining("previous-hmac-secrets[0]")
+            .hasMessageContaining("verification-hmac-secrets[0]")
             .hasMessageContaining("at least 32 UTF-8 bytes");
     }
 
     @Test
-    void failsFastWhenPreviousHmacSecretIsBlank() {
+    void failsFastWhenVerificationHmacSecretIsBlank() {
         assertThatThrownBy(() -> new SpringApplicationBuilder(MinimalApp.class)
             .run(
                 "--server.port=0",
                 "--mcp.modern.server.state.hmac-secret=0123456789abcdef0123456789abcdef",
-                "--mcp.modern.server.state.previous-hmac-secrets[0]=   "))
+                "--mcp.modern.server.state.verification-hmac-secrets[0]=   "))
             .hasRootCauseInstanceOf(IllegalStateException.class)
             .rootCause()
-            .hasMessageContaining("previous-hmac-secrets[0] must not be blank");
+            .hasMessageContaining("verification-hmac-secrets[0] must not be blank");
     }
 
     @Test
-    void failsFastWhenPreviousHmacSecretsConfiguredWithEphemeralPrimaryKey() {
+    void failsFastWhenVerificationHmacSecretsConfiguredWithEphemeralPrimaryKey() {
         assertThatThrownBy(() -> new SpringApplicationBuilder(MinimalApp.class)
             .run(
                 "--server.port=0",
                 "--mcp.modern.server.state.allow-ephemeral-key=true",
-                "--mcp.modern.server.state.previous-hmac-secrets[0]=0123456789abcdef0123456789abcdef"))
+                "--mcp.modern.server.state.verification-hmac-secrets[0]=0123456789abcdef0123456789abcdef"))
             .hasRootCauseInstanceOf(IllegalStateException.class)
             .rootCause()
             .hasMessageContaining("requires an explicit mcp.modern.server.state.hmac-secret");

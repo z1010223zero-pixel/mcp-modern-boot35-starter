@@ -112,11 +112,14 @@ public class McpModernServerProperties {
         private String hmacSecret;
 
         /**
-         * Optional ordered list of previous/retired HMAC secrets (each at least 32 UTF-8 bytes) still accepted
-         * for verifying in-flight requestState tokens during zero-downtime key rotation.
-         * New tokens are always sealed using {@link #hmacSecret}.
+         * Optional ordered list of additional HMAC secrets (each at least 32 UTF-8 bytes) accepted for
+         * verifying {@code requestState} tokens alongside {@link #hmacSecret}.
+         *
+         * <p>Use for 3-phase zero-downtime key rotation: (1) pre-stage {@code NEW} here while still sealing
+         * with {@code OLD}; (2) switch {@code hmac-secret=NEW} and keep {@code OLD} here during mixed rollout;
+         * (3) remove {@code OLD} after {@link #ttl} elapses post-rollout.</p>
          */
-        private List<String> previousHmacSecrets = new ArrayList<>();
+        private List<String> verificationHmacSecrets = new ArrayList<>();
 
         /**
          * Dev-only opt-in to generate an ephemeral random HMAC key at startup when {@code hmacSecret} is blank.
@@ -137,13 +140,13 @@ public class McpModernServerProperties {
             this.hmacSecret = hmacSecret;
         }
 
-        public List<String> getPreviousHmacSecrets() {
-            return previousHmacSecrets;
+        public List<String> getVerificationHmacSecrets() {
+            return verificationHmacSecrets;
         }
 
-        public void setPreviousHmacSecrets(List<String> previousHmacSecrets) {
-            this.previousHmacSecrets = previousHmacSecrets != null
-                ? new ArrayList<>(previousHmacSecrets)
+        public void setVerificationHmacSecrets(List<String> verificationHmacSecrets) {
+            this.verificationHmacSecrets = verificationHmacSecrets != null
+                ? new ArrayList<>(verificationHmacSecrets)
                 : new ArrayList<>();
         }
 

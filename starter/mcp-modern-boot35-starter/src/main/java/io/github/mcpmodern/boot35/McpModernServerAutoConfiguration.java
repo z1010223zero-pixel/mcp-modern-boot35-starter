@@ -88,7 +88,7 @@ public class McpModernServerAutoConfiguration {
     public RequestStateCodec mcpModernRequestStateCodec(McpModernServerProperties properties) {
         McpModernServerProperties.State stateProps = properties.getState();
         String secret = stateProps.getHmacSecret();
-        List<String> previousSecrets = stateProps.getPreviousHmacSecrets();
+        List<String> verificationSecrets = stateProps.getVerificationHmacSecrets();
         boolean hasExplicitPrimary = secret != null && !secret.isBlank();
         byte[] keyBytes;
         if (hasExplicitPrimary) {
@@ -99,9 +99,9 @@ public class McpModernServerAutoConfiguration {
                         + " UTF-8 bytes (found " + keyBytes.length + ")");
             }
         } else if (stateProps.isAllowEphemeralKey()) {
-            if (!previousSecrets.isEmpty()) {
+            if (!verificationSecrets.isEmpty()) {
                 throw new IllegalStateException(
-                    "mcp.modern.server.state.previous-hmac-secrets requires an explicit "
+                    "mcp.modern.server.state.verification-hmac-secrets requires an explicit "
                         + "mcp.modern.server.state.hmac-secret (cannot be combined with an ephemeral key)");
             }
             keyBytes = new byte[MIN_HMAC_KEY_BYTES];
@@ -116,26 +116,26 @@ public class McpModernServerAutoConfiguration {
         }
 
         RequestStateCodec primaryCodec = buildHmacCodec(keyBytes, stateProps.getTtl());
-        if (previousSecrets.isEmpty()) {
+        if (verificationSecrets.isEmpty()) {
             return primaryCodec;
         }
 
-        List<RequestStateCodec> previousCodecs = new ArrayList<>(previousSecrets.size());
-        for (int i = 0; i < previousSecrets.size(); i++) {
-            String prevSecret = previousSecrets.get(i);
-            if (prevSecret == null || prevSecret.isBlank()) {
+        List<RequestStateCodec> additionalCodecs = new ArrayList<>(verificationSecrets.size());
+        for (int i = 0; i < verificationSecrets.size(); i++) {
+            String verifySecret = verificationSecrets.get(i);
+            if (verifySecret == null || verifySecret.isBlank()) {
                 throw new IllegalStateException(
-                    "mcp.modern.server.state.previous-hmac-secrets[" + i + "] must not be blank");
+                    "mcp.modern.server.state.verification-hmac-secrets[" + i + "] must not be blank");
             }
-            byte[] prevBytes = prevSecret.getBytes(StandardCharsets.UTF_8);
-            if (prevBytes.length < MIN_HMAC_KEY_BYTES) {
+            byte[] verifyBytes = verifySecret.getBytes(StandardCharsets.UTF_8);
+            if (verifyBytes.length < MIN_HMAC_KEY_BYTES) {
                 throw new IllegalStateException(
-                    "mcp.modern.server.state.previous-hmac-secrets[" + i + "] must be at least "
-                        + MIN_HMAC_KEY_BYTES + " UTF-8 bytes (found " + prevBytes.length + ")");
+                    "mcp.modern.server.state.verification-hmac-secrets[" + i + "] must be at least "
+                        + MIN_HMAC_KEY_BYTES + " UTF-8 bytes (found " + verifyBytes.length + ")");
             }
-            previousCodecs.add(buildHmacCodec(prevBytes, stateProps.getTtl()));
+            additionalCodecs.add(buildHmacCodec(verifyBytes, stateProps.getTtl()));
         }
-        return new RotatingRequestStateCodec(primaryCodec, previousCodecs);
+        return new RotatingRequestStateCodec(primaryCodec, additionalCodecs);
     }
 
     private static RequestStateCodec buildHmacCodec(byte[] keyBytes, Duration ttl) {

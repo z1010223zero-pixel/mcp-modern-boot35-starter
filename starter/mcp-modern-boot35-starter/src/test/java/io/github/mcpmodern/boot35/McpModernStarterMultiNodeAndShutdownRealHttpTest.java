@@ -218,19 +218,24 @@ class McpModernStarterMultiNodeAndShutdownRealHttpTest {
     }
 
     private static ConfigurableApplicationContext startMrtrNode(String nodeId) {
-        return startMrtrNode(nodeId, SHARED_HMAC_SECRET, List.of());
+        return startMrtrNode(nodeId, SHARED_HMAC_SECRET, List.of(), "30s");
     }
 
     private static ConfigurableApplicationContext startMrtrNode(
-            String nodeId, String hmacSecret, List<String> previousSecrets) {
+            String nodeId, String hmacSecret, List<String> verificationSecrets) {
+        return startMrtrNode(nodeId, hmacSecret, verificationSecrets, "30s");
+    }
+
+    private static ConfigurableApplicationContext startMrtrNode(
+            String nodeId, String hmacSecret, List<String> verificationSecrets, String ttl) {
         List<String> args = new ArrayList<>();
         args.add("--server.port=0");
         args.add("--test.node-id=" + nodeId);
         args.add("--spring.application.name=" + nodeId);
         args.add("--mcp.modern.server.state.hmac-secret=" + hmacSecret);
-        args.add("--mcp.modern.server.state.ttl=30s");
-        for (int i = 0; i < previousSecrets.size(); i++) {
-            args.add("--mcp.modern.server.state.previous-hmac-secrets[" + i + "]=" + previousSecrets.get(i));
+        args.add("--mcp.modern.server.state.ttl=" + ttl);
+        for (int i = 0; i < verificationSecrets.size(); i++) {
+            args.add("--mcp.modern.server.state.verification-hmac-secrets[" + i + "]=" + verificationSecrets.get(i));
         }
         return new SpringApplicationBuilder(StarterMrtrNodeApp.class)
             .run(args.toArray(String[]::new));
@@ -412,121 +417,185 @@ class McpModernStarterMultiNodeAndShutdownRealHttpTest {
     }
 
     @Test
-    void zeroDowntimeHmacKeyRotationContinuouslyResumesOldTokensWhileEnforcingPrincipalTamperAndRetirement()
+    void threePhaseZeroDowntimeHmacRotationSupportsBidirectionalMixedClusterAndEnforcesSecurityAndRetirement()
             throws Exception {
-        ConfigurableApplicationContext nodeV1 = startMrtrNode(
-            "starter-node-v1", ROTATION_HMAC_SECRET_V1, List.of());
-        ConfigurableApplicationContext nodeRotating = startMrtrNode(
-            "starter-node-rotating", ROTATION_HMAC_SECRET_V2, List.of(ROTATION_HMAC_SECRET_V1));
-        ConfigurableApplicationContext nodeV2Only = startMrtrNode(
-            "starter-node-v2-only", ROTATION_HMAC_SECRET_V2, List.of());
+        ConfigurableApplicationContext nodeOldOnly = startMrtrNode(
+            "starter-node-old-only", ROTATION_HMAC_SECRET_V1, List.of());
+        ConfigurableApplicationContext nodePhase1 = startMrtrNode(
+            "starter-node-phase1", ROTATION_HMAC_SECRET_V1, List.of(ROTATION_HMAC_SECRET_V2));
+        ConfigurableApplicationContext nodePhase2 = startMrtrNode(
+            "starter-node-phase2", ROTATION_HMAC_SECRET_V2, List.of(ROTATION_HMAC_SECRET_V1));
+        ConfigurableApplicationContext nodePhase3 = startMrtrNode(
+            "starter-node-phase3", ROTATION_HMAC_SECRET_V2, List.of());
         try {
-            int portV1 = ((ServletWebServerApplicationContext) nodeV1).getWebServer().getPort();
-            int portRotating = ((ServletWebServerApplicationContext) nodeRotating).getWebServer().getPort();
-            int portV2Only = ((ServletWebServerApplicationContext) nodeV2Only).getWebServer().getPort();
+            int portOldOnly = ((ServletWebServerApplicationContext) nodeOldOnly).getWebServer().getPort();
+            int portPhase1 = ((ServletWebServerApplicationContext) nodePhase1).getWebServer().getPort();
+            int portPhase2 = ((ServletWebServerApplicationContext) nodePhase2).getWebServer().getPort();
+            int portPhase3 = ((ServletWebServerApplicationContext) nodePhase3).getWebServer().getPort();
 
-            MrtrInvocationAudit auditV1 = nodeV1.getBean(MrtrInvocationAudit.class);
-            MrtrInvocationAudit auditRotating = nodeRotating.getBean(MrtrInvocationAudit.class);
-            MrtrInvocationAudit auditV2Only = nodeV2Only.getBean(MrtrInvocationAudit.class);
-            ObjectMapper om = nodeV1.getBean(ObjectMapper.class);
+            MrtrInvocationAudit auditOldOnly = nodeOldOnly.getBean(MrtrInvocationAudit.class);
+            MrtrInvocationAudit auditPhase1 = nodePhase1.getBean(MrtrInvocationAudit.class);
+            MrtrInvocationAudit auditPhase2 = nodePhase2.getBean(MrtrInvocationAudit.class);
+            MrtrInvocationAudit auditPhase3 = nodePhase3.getBean(MrtrInvocationAudit.class);
+            ObjectMapper om = nodeOldOnly.getBean(ObjectMapper.class);
+            HttpClient http = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(5)).build();
+
+            String round1ReqTemplate = """
+                {"jsonrpc":"2.0","id":%d,"method":"tools/call","params":{"name":"mrtr_confirm","arguments":{"orderId":"%s"},"_meta":{"io.modelcontextprotocol/protocolVersion":"%s","io.modelcontextprotocol/clientCapabilities":{"elicitation":{"form":{}}}}}}
+                """;
+            String resumeTemplate = """
+                {"jsonrpc":"2.0","id":%d,"method":"tools/call","params":{"name":"mrtr_confirm","arguments":{"orderId":"%s"},"requestState":"%s","inputResponses":{"confirm":{"action":"accept","content":{"approved":true}}},"_meta":{"io.modelcontextprotocol/protocolVersion":"%s","io.modelcontextprotocol/clientCapabilities":{"elicitation":{"form":{}}}}}}
+                """;
+
+            // Direction A (Mixed Phase 2): Phase1 [seal V1, verify V2] -> Phase2 [seal V2, verify V1]
+            HttpResponse<String> r1Phase1 = postMcp(
+                http, portPhase1, "alice:secret", "tools/call", "mrtr_confirm",
+                round1ReqTemplate.formatted(20, "ORD-ROT-A", PROTOCOL_VERSION));
+            assertThat(r1Phase1.statusCode()).isEqualTo(200);
+            String stateFromPhase1 = om.readTree(r1Phase1.body()).path("result").path("requestState").asText();
+            assertThat(stateFromPhase1).isNotBlank();
+            assertThat(auditPhase1.round1Invocations.get()).isEqualTo(1);
+
+            HttpResponse<String> hijackA = postMcp(
+                http, portPhase2, "bob:secret", "tools/call", "mrtr_confirm",
+                resumeTemplate.formatted(21, "ORD-ROT-A", stateFromPhase1, PROTOCOL_VERSION));
+            assertInvalidRequestStateRejection(
+                om, hijackA.statusCode(), hijackA.headers().firstValue("Content-Type").orElse(""), hijackA.body(), 21);
+            assertThat(auditPhase2.resumeInvocations.get()).isZero();
+
+            String tamperedA = stateFromPhase1.substring(0, stateFromPhase1.length() - 2)
+                + (stateFromPhase1.endsWith("AA") ? "BB" : "AA");
+            HttpResponse<String> tamperA = postMcp(
+                http, portPhase2, "alice:secret", "tools/call", "mrtr_confirm",
+                resumeTemplate.formatted(22, "ORD-ROT-A", tamperedA, PROTOCOL_VERSION));
+            assertInvalidRequestStateRejection(
+                om, tamperA.statusCode(), tamperA.headers().firstValue("Content-Type").orElse(""), tamperA.body(), 22);
+            assertThat(auditPhase2.resumeInvocations.get()).isZero();
+
+            HttpResponse<String> resumedA = postMcp(
+                http, portPhase2, "alice:secret", "tools/call", "mrtr_confirm",
+                resumeTemplate.formatted(23, "ORD-ROT-A", stateFromPhase1, PROTOCOL_VERSION));
+            assertThat(resumedA.statusCode()).isEqualTo(200);
+            JsonNode resumedARoot = om.readTree(resumedA.body());
+            assertThat(resumedARoot.path("result").path("isError").asBoolean(true)).isFalse();
+            assertThat(resumedARoot.path("result").path("content").get(0).path("text").asText())
+                .isEqualTo("resumedBy=starter-node-phase2,principal=alice,state=order=ORD-ROT-A;origin=starter-node-phase1,action=ACCEPT,approved=true");
+            assertThat(auditPhase2.resumeInvocations.get()).isEqualTo(1);
+
+            // Direction B (Mixed Phase 2): Phase2 [seal V2, verify V1] -> Phase1 [seal V1, verify V2]
+            HttpResponse<String> r1Phase2 = postMcp(
+                http, portPhase2, "alice:secret", "tools/call", "mrtr_confirm",
+                round1ReqTemplate.formatted(24, "ORD-ROT-B", PROTOCOL_VERSION));
+            assertThat(r1Phase2.statusCode()).isEqualTo(200);
+            String stateFromPhase2 = om.readTree(r1Phase2.body()).path("result").path("requestState").asText();
+            assertThat(stateFromPhase2).isNotBlank();
+            assertThat(auditPhase2.round1Invocations.get()).isEqualTo(1);
+
+            HttpResponse<String> hijackB = postMcp(
+                http, portPhase1, "bob:secret", "tools/call", "mrtr_confirm",
+                resumeTemplate.formatted(25, "ORD-ROT-B", stateFromPhase2, PROTOCOL_VERSION));
+            assertInvalidRequestStateRejection(
+                om, hijackB.statusCode(), hijackB.headers().firstValue("Content-Type").orElse(""), hijackB.body(), 25);
+            assertThat(auditPhase1.resumeInvocations.get()).isZero();
+
+            String tamperedB = stateFromPhase2.substring(0, stateFromPhase2.length() - 2)
+                + (stateFromPhase2.endsWith("AA") ? "BB" : "AA");
+            HttpResponse<String> tamperB = postMcp(
+                http, portPhase1, "alice:secret", "tools/call", "mrtr_confirm",
+                resumeTemplate.formatted(26, "ORD-ROT-B", tamperedB, PROTOCOL_VERSION));
+            assertInvalidRequestStateRejection(
+                om, tamperB.statusCode(), tamperB.headers().firstValue("Content-Type").orElse(""), tamperB.body(), 26);
+            assertThat(auditPhase1.resumeInvocations.get()).isZero();
+
+            HttpResponse<String> resumedB = postMcp(
+                http, portPhase1, "alice:secret", "tools/call", "mrtr_confirm",
+                resumeTemplate.formatted(27, "ORD-ROT-B", stateFromPhase2, PROTOCOL_VERSION));
+            assertThat(resumedB.statusCode()).isEqualTo(200);
+            JsonNode resumedBRoot = om.readTree(resumedB.body());
+            assertThat(resumedBRoot.path("result").path("isError").asBoolean(true)).isFalse();
+            assertThat(resumedBRoot.path("result").path("content").get(0).path("text").asText())
+                .isEqualTo("resumedBy=starter-node-phase1,principal=alice,state=order=ORD-ROT-B;origin=starter-node-phase2,action=ACCEPT,approved=true");
+            assertThat(auditPhase1.resumeInvocations.get()).isEqualTo(1);
+
+            // Negative skip-Phase-1 boundary: un-prestaged OLD-only node rejects V2-sealed token
+            HttpResponse<String> skippedPhase1Resp = postMcp(
+                http, portOldOnly, "alice:secret", "tools/call", "mrtr_confirm",
+                resumeTemplate.formatted(28, "ORD-ROT-B", stateFromPhase2, PROTOCOL_VERSION));
+            assertInvalidRequestStateRejection(
+                om,
+                skippedPhase1Resp.statusCode(),
+                skippedPhase1Resp.headers().firstValue("Content-Type").orElse(""),
+                skippedPhase1Resp.body(),
+                28);
+            assertThat(auditOldOnly.resumeInvocations.get()).isZero();
+
+            // Phase 3 retirement: V2-only node rejects V1 token and accepts V2 token
+            HttpResponse<String> retiredV1Resp = postMcp(
+                http, portPhase3, "alice:secret", "tools/call", "mrtr_confirm",
+                resumeTemplate.formatted(29, "ORD-ROT-A", stateFromPhase1, PROTOCOL_VERSION));
+            assertInvalidRequestStateRejection(
+                om,
+                retiredV1Resp.statusCode(),
+                retiredV1Resp.headers().firstValue("Content-Type").orElse(""),
+                retiredV1Resp.body(),
+                29);
+            assertThat(auditPhase3.resumeInvocations.get()).isZero();
+
+            HttpResponse<String> phase3V2Resp = postMcp(
+                http, portPhase3, "alice:secret", "tools/call", "mrtr_confirm",
+                resumeTemplate.formatted(30, "ORD-ROT-B", stateFromPhase2, PROTOCOL_VERSION));
+            assertThat(phase3V2Resp.statusCode()).isEqualTo(200);
+            JsonNode phase3V2Root = om.readTree(phase3V2Resp.body());
+            assertThat(phase3V2Root.path("result").path("isError").asBoolean(true)).isFalse();
+            assertThat(phase3V2Root.path("result").path("content").get(0).path("text").asText())
+                .isEqualTo("resumedBy=starter-node-phase3,principal=alice,state=order=ORD-ROT-B;origin=starter-node-phase2,action=ACCEPT,approved=true");
+            assertThat(auditPhase3.resumeInvocations.get()).isEqualTo(1);
+        } finally {
+            nodeOldOnly.close();
+            nodePhase1.close();
+            nodePhase2.close();
+            nodePhase3.close();
+        }
+    }
+
+    @Test
+    void verificationHmacSecretStillEnforcesRequestStateTtlExpiration() throws Exception {
+        ConfigurableApplicationContext nodePhase1ShortTtl = startMrtrNode(
+            "starter-node-ttl-1", ROTATION_HMAC_SECRET_V1, List.of(ROTATION_HMAC_SECRET_V2), "1s");
+        ConfigurableApplicationContext nodePhase2ShortTtl = startMrtrNode(
+            "starter-node-ttl-2", ROTATION_HMAC_SECRET_V2, List.of(ROTATION_HMAC_SECRET_V1), "1s");
+        try {
+            int port1 = ((ServletWebServerApplicationContext) nodePhase1ShortTtl).getWebServer().getPort();
+            int port2 = ((ServletWebServerApplicationContext) nodePhase2ShortTtl).getWebServer().getPort();
+            MrtrInvocationAudit audit2 = nodePhase2ShortTtl.getBean(MrtrInvocationAudit.class);
+            ObjectMapper om = nodePhase1ShortTtl.getBean(ObjectMapper.class);
             HttpClient http = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(5)).build();
 
             String round1Req = """
-                {"jsonrpc":"2.0","id":20,"method":"tools/call","params":{"name":"mrtr_confirm","arguments":{"orderId":"ORD-ROT-1"},"_meta":{"io.modelcontextprotocol/protocolVersion":"%s","io.modelcontextprotocol/clientCapabilities":{"elicitation":{"form":{}}}}}}
+                {"jsonrpc":"2.0","id":30,"method":"tools/call","params":{"name":"mrtr_confirm","arguments":{"orderId":"ORD-TTL-1"},"_meta":{"io.modelcontextprotocol/protocolVersion":"%s","io.modelcontextprotocol/clientCapabilities":{"elicitation":{"form":{}}}}}}
                 """.formatted(PROTOCOL_VERSION);
-            String resumeTemplate = """
-                {"jsonrpc":"2.0","id":%d,"method":"tools/call","params":{"name":"mrtr_confirm","arguments":{"orderId":"ORD-ROT-1"},"requestState":"%s","inputResponses":{"confirm":{"action":"accept","content":{"approved":true}}},"_meta":{"io.modelcontextprotocol/protocolVersion":"%s","io.modelcontextprotocol/clientCapabilities":{"elicitation":{"form":{}}}}}}
-                """;
+            HttpResponse<String> r1 = postMcp(http, port1, "alice:secret", "tools/call", "mrtr_confirm", round1Req);
+            assertThat(r1.statusCode()).isEqualTo(200);
+            String shortState = om.readTree(r1.body()).path("result").path("requestState").asText();
+            assertThat(shortState).isNotBlank();
 
-            // 1. Round 1 on V1 node seals token with KEY_V1
-            HttpResponse<String> r1V1 = postMcp(http, portV1, "alice:secret", "tools/call", "mrtr_confirm", round1Req);
-            assertThat(r1V1.statusCode()).isEqualTo(200);
-            String stateV1 = om.readTree(r1V1.body()).path("result").path("requestState").asText();
-            assertThat(stateV1).isNotBlank();
-            assertThat(auditV1.round1Invocations.get()).isEqualTo(1);
+            Thread.sleep(1_300L);
 
-            // 2. Rotating node (V2 primary + V1 previous) still rejects cross-principal hijack on V1 token
-            HttpResponse<String> hijackResp = postMcp(
-                http, portRotating, "bob:secret", "tools/call", "mrtr_confirm",
-                resumeTemplate.formatted(21, stateV1, PROTOCOL_VERSION));
+            String expiredReq = """
+                {"jsonrpc":"2.0","id":31,"method":"tools/call","params":{"name":"mrtr_confirm","arguments":{"orderId":"ORD-TTL-1"},"requestState":"%s","inputResponses":{"confirm":{"action":"accept","content":{"approved":true}}},"_meta":{"io.modelcontextprotocol/protocolVersion":"%s","io.modelcontextprotocol/clientCapabilities":{"elicitation":{"form":{}}}}}}
+                """.formatted(shortState, PROTOCOL_VERSION);
+            HttpResponse<String> expiredResp = postMcp(
+                http, port2, "alice:secret", "tools/call", "mrtr_confirm", expiredReq);
             assertInvalidRequestStateRejection(
                 om,
-                hijackResp.statusCode(),
-                hijackResp.headers().firstValue("Content-Type").orElse(""),
-                hijackResp.body(),
-                21);
-            assertThat(auditRotating.resumeInvocations.get()).isZero();
-
-            // 3. Rotating node still rejects tampered V1 token
-            String tamperedV1 = stateV1.substring(0, stateV1.length() - 2)
-                + (stateV1.endsWith("AA") ? "BB" : "AA");
-            HttpResponse<String> tamperResp = postMcp(
-                http, portRotating, "alice:secret", "tools/call", "mrtr_confirm",
-                resumeTemplate.formatted(22, tamperedV1, PROTOCOL_VERSION));
-            assertInvalidRequestStateRejection(
-                om,
-                tamperResp.statusCode(),
-                tamperResp.headers().firstValue("Content-Type").orElse(""),
-                tamperResp.body(),
-                22);
-            assertThat(auditRotating.resumeInvocations.get()).isZero();
-
-            // 4. Legitimate alice resumes V1 token cleanly on rotating node
-            HttpResponse<String> resumedV1 = postMcp(
-                http, portRotating, "alice:secret", "tools/call", "mrtr_confirm",
-                resumeTemplate.formatted(23, stateV1, PROTOCOL_VERSION));
-            assertThat(resumedV1.statusCode()).isEqualTo(200);
-            JsonNode resumedV1Root = om.readTree(resumedV1.body());
-            assertThat(resumedV1Root.path("result").path("isError").asBoolean(true)).isFalse();
-            assertThat(resumedV1Root.path("result").path("content").get(0).path("text").asText())
-                .isEqualTo("resumedBy=starter-node-rotating,principal=alice,state=order=ORD-ROT-1;origin=starter-node-v1,action=ACCEPT,approved=true");
-            assertThat(auditRotating.resumeInvocations.get()).isEqualTo(1);
-
-            // 5. After retirement (V2-only node), V1 token is strictly rejected with zero side effects
-            HttpResponse<String> retiredResp = postMcp(
-                http, portV2Only, "alice:secret", "tools/call", "mrtr_confirm",
-                resumeTemplate.formatted(24, stateV1, PROTOCOL_VERSION));
-            assertInvalidRequestStateRejection(
-                om,
-                retiredResp.statusCode(),
-                retiredResp.headers().firstValue("Content-Type").orElse(""),
-                retiredResp.body(),
-                24);
-            assertThat(auditV2Only.resumeInvocations.get()).isZero();
-
-            // 6. New tokens issued by rotating node are sealed with KEY_V2 (rejected by V1, accepted by V2-only)
-            String round1V2Req = """
-                {"jsonrpc":"2.0","id":25,"method":"tools/call","params":{"name":"mrtr_confirm","arguments":{"orderId":"ORD-ROT-2"},"_meta":{"io.modelcontextprotocol/protocolVersion":"%s","io.modelcontextprotocol/clientCapabilities":{"elicitation":{"form":{}}}}}}
-                """.formatted(PROTOCOL_VERSION);
-            HttpResponse<String> r1V2 = postMcp(http, portRotating, "alice:secret", "tools/call", "mrtr_confirm", round1V2Req);
-            assertThat(r1V2.statusCode()).isEqualTo(200);
-            String stateV2 = om.readTree(r1V2.body()).path("result").path("requestState").asText();
-            assertThat(stateV2).isNotBlank();
-
-            HttpResponse<String> v2OnV1Resp = postMcp(
-                http, portV1, "alice:secret", "tools/call", "mrtr_confirm",
-                resumeTemplate.formatted(26, stateV2, PROTOCOL_VERSION));
-            assertInvalidRequestStateRejection(
-                om,
-                v2OnV1Resp.statusCode(),
-                v2OnV1Resp.headers().firstValue("Content-Type").orElse(""),
-                v2OnV1Resp.body(),
-                26);
-            assertThat(auditV1.resumeInvocations.get()).isZero();
-
-            HttpResponse<String> v2OnV2OnlyResp = postMcp(
-                http, portV2Only, "alice:secret", "tools/call", "mrtr_confirm",
-                resumeTemplate.formatted(27, stateV2, PROTOCOL_VERSION));
-            assertThat(v2OnV2OnlyResp.statusCode()).isEqualTo(200);
-            JsonNode v2Root = om.readTree(v2OnV2OnlyResp.body());
-            assertThat(v2Root.path("result").path("isError").asBoolean(true)).isFalse();
-            assertThat(v2Root.path("result").path("content").get(0).path("text").asText())
-                .isEqualTo("resumedBy=starter-node-v2-only,principal=alice,state=order=ORD-ROT-2;origin=starter-node-rotating,action=ACCEPT,approved=true");
-            assertThat(auditV2Only.resumeInvocations.get()).isEqualTo(1);
+                expiredResp.statusCode(),
+                expiredResp.headers().firstValue("Content-Type").orElse(""),
+                expiredResp.body(),
+                31);
+            assertThat(audit2.resumeInvocations.get()).isZero();
         } finally {
-            nodeV1.close();
-            nodeRotating.close();
-            nodeV2Only.close();
+            nodePhase1ShortTtl.close();
+            nodePhase2ShortTtl.close();
         }
     }
 
