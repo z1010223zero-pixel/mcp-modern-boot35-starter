@@ -287,3 +287,15 @@ M1 独立制品接入及两项原缺陷实质闭合；新增队列 P2 与上述�
 - DOT001–017及#1–3仍原限定VERIFIED/CLOSED。官方外部runner仍未执行；与内部Java SDK互通分开，建议先对精确打包制品与独立消费者执行Modern命名smoke，再固定2026-07-28完整清单37评分/13未评分及逐场景checks.json，区分skip/fail/absent和真实通过。发布清单、跨OS/真实取消及正式发布仍待。
 
 本轮仅维护独立审计文档，不新建Issue或修改生产代码。
+
+## 审核记录 024 · 2026-12-29 16:26（UTC+8）
+
+审核对象：[main@b649ffc](https://github.com/z1010223zero-pixel/mcp-modern-boot35-starter/commit/b649ffc6fc37e935bebb6a0530f7f7dd862a156e)，完整 SHA `b649ffc6fc37e935bebb6a0530f7f7dd862a156e`；独立模型 GPT-6.2 Astra Ultra。相对上轮向前3、落后0，15文件；基础保护及审计链一致。[精确 CI 52480288528/job162352891773](https://github.com/z1010223zero-pixel/mcp-modern-boot35-starter/actions/runs/52480288528/job/162352891773) JDK17，Host A14+B1 9+Starter34+独立消费5+Demo5=67/67，零失败/跳过；四模块各5项生产GAV BOM通过，外部fixture四项及无Security/AI依赖检查通过。独立源码和既有CI核查，未运行新脚本。
+
+- **DOT-018 · P2 · VERIFIED（订单合成示例范围）**：application.yml:1–4,19–23,39–43 默认回环、显式开发账户及临时签名key，移除固定签名秘密；OrderDemoStartupGuard:31–60 不安全开发配置配合非回环监听时拒绝启动。OrderServiceMigrationDemoRealHttpTest:89–148 检查实际Tomcat Connector、两个真实负启动及边界矩阵，CI 5/5。不是生产部署或所有自定义监听器安全保证。
+- **外部官方符合性 · PARTIAL（明确通过命名核心场景）**：独立loopback fixture消费当前CI安装的Starter，官方runner 0.2.0、Modern 2026-07-28，实际11/11命名场景退出成功，日志46/46评分检查通过、另有5项订阅检查SKIPPED、1 INFO；零runner失败/警告。server-sse-multiple-streams场景实际返回JSON，不证明多个SSE流真实并发。MRTR及完整37评分/13未评分需求矩阵未覆盖；CI artifacts=0，未独立获取原始checks.json、未固定制品digest进行独立重跑。认可真实外部runner新增证据，不当作全量协议认证或生产迁移通过。
+- **DOT-019 · P1 · OPEN（验收脚本输出目录安全）**：run-official-conformance.sh:7,56–57 对可配置输出目录的清理边界不足，可能误伤调用方原有文件。改为每轮独占新建结果子目录，拒绝危险/冲突路径，不清空调用方目录；合成临时目录带既有哨兵及冲突负例后应保留文件。源码核查，未实际执行或观察文件损失。
+- **DOT-020 · P2 · OPEN（外部验收回执可靠性）**：run-official-conformance.sh:34–54,73–103 就绪检查未绑定本次子进程，汇总只数退出成功的场景。应核实本轮进程/独占端口身份，按实际场景和checks.json严格核对必要检查、通过/跳过/缺失，保留独立可审查结果制品及当前Starter/runner摘要。增加错服务、全跳过/缺失回执负例；本轮日志存在真实评分检查，不断言本轮连接错误或假通过。
+- DOT001–018按原限定VERIFIED，#1–3保持CLOSED。官方外部核心验收取得实质进展；发布清单、适用MRTR/完整范围与跨OS、真实取消等仍待，不自动批准发布。
+
+本轮仅维护独立审计文档，不新增Issue或修改生产代码。
