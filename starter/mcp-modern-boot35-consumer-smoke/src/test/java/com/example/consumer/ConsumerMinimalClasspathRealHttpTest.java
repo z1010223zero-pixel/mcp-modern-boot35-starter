@@ -357,7 +357,7 @@ public class ConsumerMinimalClasspathRealHttpTest {
             "mcp.modern.server.observation"
         );
 
-        // 2. Validate all 15 properties (no duplicates, valid sourceType classes, exact types)
+        // 2. Validate all 16 properties (no duplicates, valid sourceType classes, exact types)
         JsonNode props = root.path("properties");
         assertThat(props.isArray()).isTrue();
         Map<String, JsonNode> byName = new LinkedHashMap<>();
@@ -385,6 +385,7 @@ public class ConsumerMinimalClasspathRealHttpTest {
         expectedTypes.put("mcp.modern.server.allowed-origins", "java.util.List<java.lang.String>");
         expectedTypes.put("mcp.modern.server.allowed-hosts", "java.util.List<java.lang.String>");
         expectedTypes.put("mcp.modern.server.state.hmac-secret", "java.lang.String");
+        expectedTypes.put("mcp.modern.server.state.previous-hmac-secrets", "java.util.List<java.lang.String>");
         expectedTypes.put("mcp.modern.server.state.allow-ephemeral-key", "java.lang.Boolean");
         expectedTypes.put("mcp.modern.server.state.ttl", "java.time.Duration");
         expectedTypes.put("mcp.modern.server.spring-ai.bridge-enabled", "java.lang.Boolean");
@@ -401,7 +402,7 @@ public class ConsumerMinimalClasspathRealHttpTest {
                 .isEqualTo(entry.getValue());
         }
 
-        // 3. Strictly verify ALL 15 default values without Jackson type coercion
+        // 3. Strictly verify ALL 16 default values without Jackson type coercion
         assertBooleanDefault(byName, "mcp.modern.server.enabled", defaults.isEnabled());
         assertStringDefault(byName, "mcp.modern.server.endpoint", defaults.getEndpoint());
         assertStringDefault(byName, "mcp.modern.server.server-name", defaults.getServerName());
@@ -411,6 +412,7 @@ public class ConsumerMinimalClasspathRealHttpTest {
 
         assertThat(byName.get("mcp.modern.server.state.hmac-secret").has("defaultValue")).isFalse();
         assertThat(defaults.getState().getHmacSecret()).isNull();
+        assertStringListDefault(byName, "mcp.modern.server.state.previous-hmac-secrets", defaults.getState().getPreviousHmacSecrets());
 
         assertBooleanDefault(byName, "mcp.modern.server.state.allow-ephemeral-key", defaults.getState().isAllowEphemeralKey());
         assertDurationDefault(byName, "mcp.modern.server.state.ttl", defaults.getState().getTtl());

@@ -83,6 +83,13 @@
       "sourceType": "io.github.mcpmodern.boot35.McpModernServerProperties$State"
     },
     {
+      "name": "mcp.modern.server.state.previous-hmac-secrets",
+      "type": "java.util.List<java.lang.String>",
+      "description": "Optional ordered list of retired/previous HMAC secrets (each at least 32 UTF-8 bytes) still accepted for opening in-flight requestState tokens during zero-downtime key rotation. New tokens are always sealed with hmac-secret.",
+      "sourceType": "io.github.mcpmodern.boot35.McpModernServerProperties$State",
+      "defaultValue": []
+    },
+    {
       "name": "mcp.modern.server.state.allow-ephemeral-key",
       "type": "java.lang.Boolean",
       "description": "Dev-only opt-in to generate an ephemeral random HMAC key at startup when hmac-secret is blank.",

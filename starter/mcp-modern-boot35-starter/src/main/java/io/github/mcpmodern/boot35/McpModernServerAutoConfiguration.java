@@ -29,6 +29,9 @@ import org.springframework.context.annotation.Bean;
 
 import java.nio.charset.StandardCharsets;
 import java.security.SecureRandom;
+import java.time.Duration;
+import java.util.ArrayList;
+import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -85,8 +88,10 @@ public class McpModernServerAutoConfiguration {
     public RequestStateCodec mcpModernRequestStateCodec(McpModernServerProperties properties) {
         McpModernServerProperties.State stateProps = properties.getState();
         String secret = stateProps.getHmacSecret();
+        List<String> previousSecrets = stateProps.getPreviousHmacSecrets();
+        boolean hasExplicitPrimary = secret != null && !secret.isBlank();
         byte[] keyBytes;
-        if (secret != null && !secret.isBlank()) {
+        if (hasExplicitPrimary) {
             keyBytes = secret.getBytes(StandardCharsets.UTF_8);
             if (keyBytes.length < MIN_HMAC_KEY_BYTES) {
                 throw new IllegalStateException(
@@ -94,6 +99,11 @@ public class McpModernServerAutoConfiguration {
                         + " UTF-8 bytes (found " + keyBytes.length + ")");
             }
         } else if (stateProps.isAllowEphemeralKey()) {
+            if (!previousSecrets.isEmpty()) {
+                throw new IllegalStateException(
+                    "mcp.modern.server.state.previous-hmac-secrets requires an explicit "
+                        + "mcp.modern.server.state.hmac-secret (cannot be combined with an ephemeral key)");
+            }
             keyBytes = new byte[MIN_HMAC_KEY_BYTES];
             new SecureRandom().nextBytes(keyBytes);
             log.warn("mcp.modern.server.state.allow-ephemeral-key=true: generated an ephemeral HMAC key; "
@@ -105,9 +115,33 @@ public class McpModernServerAutoConfiguration {
                     + "mcp.modern.server.state.allow-ephemeral-key=true for local development only.");
         }
 
+        RequestStateCodec primaryCodec = buildHmacCodec(keyBytes, stateProps.getTtl());
+        if (previousSecrets.isEmpty()) {
+            return primaryCodec;
+        }
+
+        List<RequestStateCodec> previousCodecs = new ArrayList<>(previousSecrets.size());
+        for (int i = 0; i < previousSecrets.size(); i++) {
+            String prevSecret = previousSecrets.get(i);
+            if (prevSecret == null || prevSecret.isBlank()) {
+                throw new IllegalStateException(
+                    "mcp.modern.server.state.previous-hmac-secrets[" + i + "] must not be blank");
+            }
+            byte[] prevBytes = prevSecret.getBytes(StandardCharsets.UTF_8);
+            if (prevBytes.length < MIN_HMAC_KEY_BYTES) {
+                throw new IllegalStateException(
+                    "mcp.modern.server.state.previous-hmac-secrets[" + i + "] must be at least "
+                        + MIN_HMAC_KEY_BYTES + " UTF-8 bytes (found " + prevBytes.length + ")");
+            }
+            previousCodecs.add(buildHmacCodec(prevBytes, stateProps.getTtl()));
+        }
+        return new RotatingRequestStateCodec(primaryCodec, previousCodecs);
+    }
+
+    private static RequestStateCodec buildHmacCodec(byte[] keyBytes, Duration ttl) {
         return HmacRequestStateCodec.builder()
             .key(keyBytes)
-            .ttl(stateProps.getTtl())
+            .ttl(ttl)
             .principalExtractor(ctx -> {
                 Object principal = ctx.get(McpModernSecurityContextSupport.PRINCIPAL_KEY);
                 return principal != null ? String.valueOf(principal) : null;
@@ -133,7 +167,7 @@ public class McpModernServerAutoConfiguration {
             }
         }
 
-        Map<String, McpSyncTool> immutableTools = Map.copyOf(tools);
+        Map<String, McpSyncTool> immutableTools = Collections.unmodifiableMap(new LinkedHashMap<>(tools));
         return new McpSyncToolRepository() {
             @Override
             public ToolsPage list(McpRequestContext ctx, String cursor) {

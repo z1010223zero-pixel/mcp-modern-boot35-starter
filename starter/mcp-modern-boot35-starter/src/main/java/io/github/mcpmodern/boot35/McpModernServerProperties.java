@@ -112,6 +112,13 @@ public class McpModernServerProperties {
         private String hmacSecret;
 
         /**
+         * Optional ordered list of previous/retired HMAC secrets (each at least 32 UTF-8 bytes) still accepted
+         * for verifying in-flight requestState tokens during zero-downtime key rotation.
+         * New tokens are always sealed using {@link #hmacSecret}.
+         */
+        private List<String> previousHmacSecrets = new ArrayList<>();
+
+        /**
          * Dev-only opt-in to generate an ephemeral random HMAC key at startup when {@code hmacSecret} is blank.
          * Defaults to {@code false} (fail fast in production/non-dev environments).
          */
@@ -128,6 +135,16 @@ public class McpModernServerProperties {
 
         public void setHmacSecret(String hmacSecret) {
             this.hmacSecret = hmacSecret;
+        }
+
+        public List<String> getPreviousHmacSecrets() {
+            return previousHmacSecrets;
+        }
+
+        public void setPreviousHmacSecrets(List<String> previousHmacSecrets) {
+            this.previousHmacSecrets = previousHmacSecrets != null
+                ? new ArrayList<>(previousHmacSecrets)
+                : new ArrayList<>();
         }
 
         public boolean isAllowEphemeralKey() {
