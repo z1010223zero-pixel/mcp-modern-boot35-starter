@@ -79,6 +79,66 @@ REQUIRED_CHECK_COUNTS_BY_SCENARIO: dict[str, dict[str, int]] = {
         "localhost-host-rebinding-rejected": 1,
         "localhost-host-valid-accepted": 1,
     },
+    "input-required-result-basic-elicitation": {
+        "sep-2322-elicitation-incomplete": 1,
+        "sep-2322-elicitation-complete": 1,
+        "wire-schema-valid": 1,
+    },
+    "input-required-result-basic-sampling": {
+        "sep-2322-sampling-incomplete": 1,
+        "sep-2322-sampling-complete": 1,
+        "wire-schema-valid": 1,
+    },
+    "input-required-result-basic-list-roots": {
+        "sep-2322-list-roots-incomplete": 1,
+        "sep-2322-list-roots-complete": 1,
+        "wire-schema-valid": 1,
+    },
+    "input-required-result-request-state": {
+        "sep-2322-request-state-incomplete": 1,
+        "sep-2322-request-state-complete": 1,
+        "wire-schema-valid": 1,
+    },
+    "input-required-result-multiple-input-requests": {
+        "sep-2322-multiple-inputs-incomplete": 1,
+        "sep-2322-multiple-inputs-complete": 1,
+        "wire-schema-valid": 1,
+    },
+    "input-required-result-multi-round": {
+        "sep-2322-multi-round-r1": 1,
+        "sep-2322-multi-round-r2": 1,
+        "sep-2322-multi-round-r3": 1,
+        "wire-schema-valid": 1,
+    },
+    "input-required-result-missing-input-response": {
+        "sep-2322-missing-response-rerequests": 1,
+        "wire-schema-valid": 1,
+    },
+    "input-required-result-result-type": {
+        "sep-2322-result-type-included": 1,
+        "wire-schema-valid": 1,
+    },
+    "input-required-result-unsupported-methods": {
+        "sep-2322-not-on-unsupported-requests": 1,
+        "wire-schema-valid": 1,
+    },
+    "input-required-result-tampered-state": {
+        "sep-2322-reject-tampered-state": 1,
+        "wire-schema-valid": 1,
+    },
+    "input-required-result-capability-check": {
+        "sep-2322-respect-client-capabilities": 1,
+        "wire-schema-valid": 1,
+    },
+    "input-required-result-ignore-extra-params": {
+        "sep-2322-ignore-unexpected-params": 1,
+        "wire-schema-valid": 1,
+    },
+    "input-required-result-validate-input": {
+        "sep-2322-validate-input-responses": 1,
+        "sep-2322-error-on-protocol-error": 1,
+        "wire-schema-valid": 1,
+    },
 }
 
 # Explicit allowlist of SKIPPED check IDs (only subscription checks on this tools-focused fixture).
@@ -282,7 +342,13 @@ def verify_run(
                 f"skipped={counts['skipped']}, info={counts['info']})"
             )
 
-        required_counts = REQUIRED_CHECK_COUNTS_BY_SCENARIO.get(scenario, {})
+        if scenario not in REQUIRED_CHECK_COUNTS_BY_SCENARIO:
+            scenario_errors.append(
+                f"[{scenario}] no required check contract defined in REQUIRED_CHECK_COUNTS_BY_SCENARIO"
+            )
+            required_counts: dict[str, int] = {}
+        else:
+            required_counts = REQUIRED_CHECK_COUNTS_BY_SCENARIO[scenario]
         missing_required: list[str] = []
         for req_id, min_count in sorted(required_counts.items()):
             actual_count = passed_counts.get(req_id, 0)

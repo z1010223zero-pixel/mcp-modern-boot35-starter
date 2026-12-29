@@ -3,6 +3,7 @@ package com.example.conformance;
 import io.modelcontextprotocol.json.McpJsonMapper;
 import io.modelcontextprotocol.modern.McpException;
 import io.modelcontextprotocol.modern.McpSchema;
+import io.modelcontextprotocol.modern.server.InputResponses;
 import io.modelcontextprotocol.modern.server.McpSyncResponse;
 import io.modelcontextprotocol.modern.server.feature.McpSyncTool;
 import java.util.List;
@@ -218,5 +219,328 @@ public class ConformanceFixtureToolsConfig {
                     .isError(false)
                     .build());
         });
+    }
+
+    @Bean
+    McpSyncTool testInputRequiredResultElicitation(McpJsonMapper jsonMapper) {
+        McpSchema.Tool def = McpSchema.Tool.builder("test_input_required_result_elicitation", jsonMapper, EMPTY_SCHEMA)
+            .description("Returns InputRequiredResult with elicitation inputRequest and completes with user name")
+            .build();
+        return McpSyncTool.of(def, (ctx, req) -> {
+            Map<String, Object> responses = req.inputResponses();
+            if (responses == null || !responses.containsKey("user_name")) {
+                return McpSyncResponse.result(elicitStringField(
+                    "user_name",
+                    "What is your name?",
+                    "name",
+                    null));
+            }
+            Object raw = responses.get("user_name");
+            if (!(raw instanceof Map<?, ?>)) {
+                throw McpException.invalidParams("Invalid inputResponses entry for 'user_name': expected object");
+            }
+            McpSchema.ElicitResult elicit = parseInputResponse(
+                responses, "user_name", McpSchema.ElicitResult.class, jsonMapper);
+            if (elicit == null || elicit.action() == null) {
+                throw McpException.invalidParams("Invalid elicitation response for 'user_name'");
+            }
+            if (elicit.action() == McpSchema.ElicitResult.Action.ACCEPT) {
+                Object nameObj = elicit.content() != null ? elicit.content().get("name") : null;
+                if (!(nameObj instanceof String name) || name.isBlank()) {
+                    throw McpException.invalidParams("Missing required 'name' string in elicitation response");
+                }
+                return textResult("Hello, " + name + "!");
+            }
+            return textResult("Elicitation " + elicit.action().name().toLowerCase() + ".");
+        });
+    }
+
+    @Bean
+    McpSyncTool testInputRequiredResultSampling(McpJsonMapper jsonMapper) {
+        McpSchema.Tool def = McpSchema.Tool.builder("test_input_required_result_sampling", jsonMapper, EMPTY_SCHEMA)
+            .description("Returns InputRequiredResult with sampling/createMessage inputRequest")
+            .build();
+        return McpSyncTool.of(def, (ctx, req) -> {
+            Map<String, Object> responses = req.inputResponses();
+            if (responses == null || !responses.containsKey("capital_question")) {
+                McpSchema.CreateMessageRequest samplingReq = McpSchema.CreateMessageRequest.builder(
+                    List.of(new McpSchema.SamplingMessage(
+                        McpSchema.Role.USER,
+                        McpSchema.TextContent.builder("What is the capital of France?").build())),
+                    100)
+                    .build();
+                return McpSyncResponse.result(
+                    McpSchema.InputRequiredResult.builder()
+                        .createMessage("capital_question", samplingReq)
+                        .build());
+            }
+            McpSchema.CreateMessageResult sampled = parseInputResponse(
+                responses, "capital_question", McpSchema.CreateMessageResult.class, jsonMapper);
+            String answer = (sampled != null && sampled.content() instanceof McpSchema.TextContent tc)
+                ? tc.text()
+                : "";
+            return textResult("Sampling response: " + answer);
+        });
+    }
+
+    @Bean
+    McpSyncTool testInputRequiredResultListRoots(McpJsonMapper jsonMapper) {
+        McpSchema.Tool def = McpSchema.Tool.builder("test_input_required_result_list_roots", jsonMapper, EMPTY_SCHEMA)
+            .description("Returns InputRequiredResult with roots/list inputRequest")
+            .build();
+        return McpSyncTool.of(def, (ctx, req) -> {
+            Map<String, Object> responses = req.inputResponses();
+            if (responses == null || !responses.containsKey("client_roots")) {
+                return McpSyncResponse.result(
+                    McpSchema.InputRequiredResult.builder()
+                        .listRoots("client_roots")
+                        .build());
+            }
+            McpSchema.ListRootsResult rootsResult = parseInputResponse(
+                responses, "client_roots", McpSchema.ListRootsResult.class, jsonMapper);
+            List<McpSchema.Root> roots = rootsResult != null && rootsResult.roots() != null
+                ? rootsResult.roots()
+                : List.of();
+            List<String> uris = roots.stream().map(McpSchema.Root::uri).toList();
+            return textResult("Received " + roots.size() + " root(s): " + String.join(", ", uris));
+        });
+    }
+
+    @Bean
+    McpSyncTool testInputRequiredResultRequestState(McpJsonMapper jsonMapper) {
+        final String expectedState = "conformance-request-state-v1";
+        McpSchema.Tool def = McpSchema.Tool.builder("test_input_required_result_request_state", jsonMapper, EMPTY_SCHEMA)
+            .description("Returns InputRequiredResult with HMAC-signed requestState round-tripped on retry")
+            .build();
+        return McpSyncTool.of(def, (ctx, req) -> {
+            if (req.requestState() == null) {
+                return McpSyncResponse.result(elicitBooleanField(
+                    "confirm",
+                    "Please confirm",
+                    "ok",
+                    expectedState));
+            }
+            if (!expectedState.equals(req.requestState())) {
+                throw McpException.invalidParams("Unexpected requestState");
+            }
+            McpSchema.ElicitResult confirm = parseInputResponse(
+                req.inputResponses(), "confirm", McpSchema.ElicitResult.class, jsonMapper);
+            if (confirm == null || confirm.action() == null) {
+                throw McpException.invalidParams("Missing confirmation elicitation response");
+            }
+            return textResult("Confirmed: state-ok (" + confirm.action().name() + ")");
+        });
+    }
+
+    @Bean
+    McpSyncTool testInputRequiredResultMultipleInputs(McpJsonMapper jsonMapper) {
+        final String expectedState = "conformance-multiple-inputs-v1";
+        McpSchema.Tool def = McpSchema.Tool.builder("test_input_required_result_multiple_inputs", jsonMapper, EMPTY_SCHEMA)
+            .description("Returns InputRequiredResult requesting elicitation, sampling, and roots/list together")
+            .build();
+        return McpSyncTool.of(def, (ctx, req) -> {
+            if (req.requestState() == null) {
+                McpSchema.ElicitFormRequest elicitReq = McpSchema.ElicitFormRequest.builder(
+                    "What is your name?",
+                    Map.of(
+                        "type", "object",
+                        "properties", Map.of("name", Map.of("type", "string")),
+                        "required", List.of("name")))
+                    .build();
+                McpSchema.CreateMessageRequest samplingReq = McpSchema.CreateMessageRequest.builder(
+                    List.of(new McpSchema.SamplingMessage(
+                        McpSchema.Role.USER,
+                        McpSchema.TextContent.builder("Generate a greeting").build())),
+                    50)
+                    .build();
+                return McpSyncResponse.result(
+                    McpSchema.InputRequiredResult.builder()
+                        .elicit("user_name", elicitReq)
+                        .createMessage("greeting", samplingReq)
+                        .listRoots("client_roots")
+                        .requestState(expectedState)
+                        .build());
+            }
+            if (!expectedState.equals(req.requestState())) {
+                throw McpException.invalidParams("Unexpected requestState");
+            }
+            Map<String, Object> responses = req.inputResponses();
+            if (responses == null
+                    || !responses.containsKey("user_name")
+                    || !responses.containsKey("greeting")
+                    || !responses.containsKey("client_roots")) {
+                throw McpException.invalidParams("Missing one or more required inputResponses keys");
+            }
+            McpSchema.ElicitResult nameRes = parseInputResponse(
+                responses, "user_name", McpSchema.ElicitResult.class, jsonMapper);
+            McpSchema.CreateMessageResult greetingRes = parseInputResponse(
+                responses, "greeting", McpSchema.CreateMessageResult.class, jsonMapper);
+            McpSchema.ListRootsResult rootsRes = parseInputResponse(
+                responses, "client_roots", McpSchema.ListRootsResult.class, jsonMapper);
+            String name = nameRes != null && nameRes.content() != null
+                ? String.valueOf(nameRes.content().get("name"))
+                : "";
+            String greeting = (greetingRes != null && greetingRes.content() instanceof McpSchema.TextContent tc)
+                ? tc.text()
+                : "";
+            int rootCount = rootsRes != null && rootsRes.roots() != null ? rootsRes.roots().size() : 0;
+            return textResult("name=" + name + ",greeting=" + greeting + ",roots=" + rootCount);
+        });
+    }
+
+    @Bean
+    McpSyncTool testInputRequiredResultMultiRound(McpJsonMapper jsonMapper) {
+        McpSchema.Tool def = McpSchema.Tool.builder("test_input_required_result_multi_round", jsonMapper, EMPTY_SCHEMA)
+            .description("Three-round stateless InputRequiredResult flow with evolving HMAC-signed requestState")
+            .build();
+        return McpSyncTool.of(def, (ctx, req) -> {
+            String state = req.requestState();
+            if (state == null) {
+                return McpSyncResponse.result(elicitStringField(
+                    "step1",
+                    "Step 1: What is your name?",
+                    "name",
+                    "mrtr-round=1"));
+            }
+            if ("mrtr-round=1".equals(state)) {
+                McpSchema.ElicitResult step1 = parseInputResponse(
+                    req.inputResponses(), "step1", McpSchema.ElicitResult.class, jsonMapper);
+                Object nameObj = step1 != null && step1.content() != null ? step1.content().get("name") : null;
+                if (!(nameObj instanceof String name) || name.isBlank()) {
+                    throw McpException.invalidParams("Missing required 'name' in step1 response");
+                }
+                return McpSyncResponse.result(elicitStringField(
+                    "step2",
+                    "Step 2: What is your favorite color?",
+                    "color",
+                    "mrtr-round=2;name=" + name));
+            }
+            if (state.startsWith("mrtr-round=2;")) {
+                McpSchema.ElicitResult step2 = parseInputResponse(
+                    req.inputResponses(), "step2", McpSchema.ElicitResult.class, jsonMapper);
+                Object colorObj = step2 != null && step2.content() != null ? step2.content().get("color") : null;
+                if (!(colorObj instanceof String color) || color.isBlank()) {
+                    throw McpException.invalidParams("Missing required 'color' in step2 response");
+                }
+                return textResult("Completed multi-round (" + state + ",color=" + color + ")");
+            }
+            throw McpException.invalidParams("Invalid multi-round requestState");
+        });
+    }
+
+    @Bean
+    McpSyncTool testInputRequiredResultTamperedState(McpJsonMapper jsonMapper) {
+        final String expectedState = "tamper-protected-v1";
+        McpSchema.Tool def = McpSchema.Tool.builder("test_input_required_result_tampered_state", jsonMapper, EMPTY_SCHEMA)
+            .description("Returns HMAC-protected requestState so tampered tokens are rejected with -32602")
+            .build();
+        return McpSyncTool.of(def, (ctx, req) -> {
+            if (req.requestState() == null) {
+                return McpSyncResponse.result(elicitBooleanField(
+                    "confirm",
+                    "Confirm state integrity",
+                    "ok",
+                    expectedState));
+            }
+            if (!expectedState.equals(req.requestState())) {
+                throw McpException.invalidParams("Invalid requestState");
+            }
+            return textResult("Integrity-verified state accepted.");
+        });
+    }
+
+    @Bean
+    McpSyncTool testInputRequiredResultCapabilities(McpJsonMapper jsonMapper) {
+        McpSchema.Tool def = McpSchema.Tool.builder("test_input_required_result_capabilities", jsonMapper, EMPTY_SCHEMA)
+            .description("Returns InputRequiredResult containing only inputRequests matching declared clientCapabilities")
+            .build();
+        return McpSyncTool.of(def, (ctx, req) -> {
+            if (req.inputResponses() != null && !req.inputResponses().isEmpty()) {
+                return textResult("Capability-scoped inputs received.");
+            }
+            McpSchema.ClientCapabilities caps = ctx.clientCapabilities();
+            McpSchema.InputRequiredResult.Builder builder = McpSchema.InputRequiredResult.builder();
+            boolean added = false;
+            if (caps != null && caps.supportsSampling()) {
+                McpSchema.CreateMessageRequest samplingReq = McpSchema.CreateMessageRequest.builder(
+                    List.of(new McpSchema.SamplingMessage(
+                        McpSchema.Role.USER,
+                        McpSchema.TextContent.builder("Capability test prompt").build())),
+                    50)
+                    .build();
+                builder.createMessage("sampling_request", samplingReq);
+                added = true;
+            }
+            if (caps != null && caps.supportsElicitationForm()) {
+                McpSchema.ElicitFormRequest elicitReq = McpSchema.ElicitFormRequest.builder(
+                    "Capability test elicitation",
+                    Map.of(
+                        "type", "object",
+                        "properties", Map.of("value", Map.of("type", "string")),
+                        "required", List.of("value")))
+                    .build();
+                builder.elicit("elicit_request", elicitReq);
+                added = true;
+            }
+            if (caps != null && caps.supportsRoots()) {
+                builder.listRoots("roots_request");
+                added = true;
+            }
+            if (!added) {
+                return textResult("No interactive client capabilities declared.");
+            }
+            return McpSyncResponse.result(builder.build());
+        });
+    }
+
+    private static McpSchema.InputRequiredResult elicitStringField(
+            String key, String message, String fieldName, String requestState) {
+        McpSchema.ElicitFormRequest elicitReq = McpSchema.ElicitFormRequest.builder(
+            message,
+            Map.of(
+                "type", "object",
+                "properties", Map.of(fieldName, Map.of("type", "string")),
+                "required", List.of(fieldName)))
+            .build();
+        McpSchema.InputRequiredResult.Builder builder = McpSchema.InputRequiredResult.builder()
+            .elicit(key, elicitReq);
+        if (requestState != null) {
+            builder.requestState(requestState);
+        }
+        return builder.build();
+    }
+
+    private static McpSchema.InputRequiredResult elicitBooleanField(
+            String key, String message, String fieldName, String requestState) {
+        McpSchema.ElicitFormRequest elicitReq = McpSchema.ElicitFormRequest.builder(
+            message,
+            Map.of(
+                "type", "object",
+                "properties", Map.of(fieldName, Map.of("type", "boolean")),
+                "required", List.of(fieldName)))
+            .build();
+        McpSchema.InputRequiredResult.Builder builder = McpSchema.InputRequiredResult.builder()
+            .elicit(key, elicitReq);
+        if (requestState != null) {
+            builder.requestState(requestState);
+        }
+        return builder.build();
+    }
+
+    private static <T> T parseInputResponse(
+            Map<String, Object> responses, String key, Class<T> type, McpJsonMapper jsonMapper) {
+        try {
+            return InputResponses.get(responses, key, type, jsonMapper);
+        } catch (RuntimeException ex) {
+            throw McpException.invalidParams("Invalid inputResponses entry for '" + key + "'");
+        }
+    }
+
+    private static McpSyncResponse<McpSchema.CallToolOutcome> textResult(String text) {
+        return McpSyncResponse.result(
+            McpSchema.CallToolResult.builder()
+                .addContent(McpSchema.TextContent.builder(text).build())
+                .isError(false)
+                .build());
     }
 }

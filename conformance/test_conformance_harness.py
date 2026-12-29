@@ -376,6 +376,126 @@ class ConformanceHarnessSafetyAndReceiptTests(unittest.TestCase):
             self.assertIn("sep-2575-http-server-header-mismatch-400", res.stderr)
             self.assertIn("unexpected INFO check ID(s): unexpected-info-check", res.stderr)
 
+    def test_mrtr_receipt_contract_enforces_required_checks_and_rejects_unknown_scenario(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            fake_jar = tmp_path / "mcp-modern-boot35-starter-0.1.0-SNAPSHOT.jar"
+            fake_jar.write_bytes(b"PK\x03\x04synthetic-jar-bytes")
+
+            multi_round_valid = [
+                {"id": "sep-2322-multi-round-r1", "status": "SUCCESS"},
+                {"id": "sep-2322-multi-round-r2", "status": "SUCCESS"},
+                {"id": "sep-2322-multi-round-r3", "status": "SUCCESS"},
+                {"id": "wire-schema-valid", "status": "SUCCESS"},
+            ]
+            tampered_valid = [
+                {"id": "sep-2322-reject-tampered-state", "status": "SUCCESS"},
+                {"id": "wire-schema-valid", "status": "SUCCESS"},
+            ]
+
+            # Positive control: multi-round + tampered-state valid receipts pass
+            ok_dir = tmp_path / "mrtr-ok"
+            ok_dir.mkdir()
+            _write_scenario(ok_dir, "input-required-result-multi-round", multi_round_valid)
+            _write_scenario(ok_dir, "input-required-result-tampered-state", tampered_valid)
+            rc_ok = _write_exit_codes(
+                ok_dir,
+                {
+                    "input-required-result-multi-round": 0,
+                    "input-required-result-tampered-state": 0,
+                },
+            )
+            res_ok = subprocess.run(
+                [
+                    sys.executable,
+                    str(VERIFIER_PATH),
+                    "--run-dir", str(ok_dir),
+                    "--starter-jar", str(fake_jar),
+                    "--runner-version", "0.2.0",
+                    "--run-id", "test-mrtr-ok",
+                    "--expected-scenarios", "input-required-result-multi-round,input-required-result-tampered-state",
+                    "--exit-codes-file", str(rc_ok),
+                ],
+                capture_output=True,
+                text=True,
+            )
+            self.assertEqual(res_ok.returncode, 0, msg=res_ok.stderr)
+            self.assertIn("RECEIPT_VERIFY_OK", res_ok.stdout)
+
+            # Negative 1: omitting sep-2322-multi-round-r2 must fail
+            missing_r2_dir = tmp_path / "mrtr-missing-r2"
+            missing_r2_dir.mkdir()
+            _write_scenario(
+                missing_r2_dir,
+                "input-required-result-multi-round",
+                [c for c in multi_round_valid if c["id"] != "sep-2322-multi-round-r2"],
+            )
+            rc_r2 = _write_exit_codes(missing_r2_dir, {"input-required-result-multi-round": 0})
+            res_r2 = subprocess.run(
+                [
+                    sys.executable,
+                    str(VERIFIER_PATH),
+                    "--run-dir", str(missing_r2_dir),
+                    "--starter-jar", str(fake_jar),
+                    "--runner-version", "0.2.0",
+                    "--run-id", "test-mrtr-missing-r2",
+                    "--expected-scenarios", "input-required-result-multi-round",
+                    "--exit-codes-file", str(rc_r2),
+                ],
+                capture_output=True,
+                text=True,
+            )
+            self.assertNotEqual(res_r2.returncode, 0)
+            self.assertIn("missing required passing check ID(s): sep-2322-multi-round-r2", res_r2.stderr)
+
+            # Negative 2: omitting sep-2322-reject-tampered-state must fail
+            missing_tamper_dir = tmp_path / "mrtr-missing-tamper"
+            missing_tamper_dir.mkdir()
+            _write_scenario(
+                missing_tamper_dir,
+                "input-required-result-tampered-state",
+                [{"id": "wire-schema-valid", "status": "SUCCESS"}],
+            )
+            rc_tamper = _write_exit_codes(missing_tamper_dir, {"input-required-result-tampered-state": 0})
+            res_tamper = subprocess.run(
+                [
+                    sys.executable,
+                    str(VERIFIER_PATH),
+                    "--run-dir", str(missing_tamper_dir),
+                    "--starter-jar", str(fake_jar),
+                    "--runner-version", "0.2.0",
+                    "--run-id", "test-mrtr-missing-tamper",
+                    "--expected-scenarios", "input-required-result-tampered-state",
+                    "--exit-codes-file", str(rc_tamper),
+                ],
+                capture_output=True,
+                text=True,
+            )
+            self.assertNotEqual(res_tamper.returncode, 0)
+            self.assertIn("missing required passing check ID(s): sep-2322-reject-tampered-state", res_tamper.stderr)
+
+            # Negative 3: unknown scenario with no required contract must fail
+            unknown_dir = tmp_path / "mrtr-unknown"
+            unknown_dir.mkdir()
+            _write_scenario(unknown_dir, "nonexistent-scenario", [{"id": "wire-schema-valid", "status": "SUCCESS"}])
+            rc_unknown = _write_exit_codes(unknown_dir, {"nonexistent-scenario": 0})
+            res_unknown = subprocess.run(
+                [
+                    sys.executable,
+                    str(VERIFIER_PATH),
+                    "--run-dir", str(unknown_dir),
+                    "--starter-jar", str(fake_jar),
+                    "--runner-version", "0.2.0",
+                    "--run-id", "test-unknown",
+                    "--expected-scenarios", "nonexistent-scenario",
+                    "--exit-codes-file", str(rc_unknown),
+                ],
+                capture_output=True,
+                text=True,
+            )
+            self.assertNotEqual(res_unknown.returncode, 0)
+            self.assertIn("no required check contract defined", res_unknown.stderr)
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

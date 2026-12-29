@@ -89,7 +89,7 @@ jobs:
         with:
           node-version: '22'
 
-      - name: M2 External Official Conformance - Run harness self-tests & @modelcontextprotocol/conformance@0.2.0 (11 core 2026-07-28 scenarios)
+      - name: M2 External Official Conformance - Run harness self-tests & @modelcontextprotocol/conformance@0.2.0 (24 core + MRTR 2026-07-28 scenarios)
         env:
           CONFORMANCE_OUTPUT_DIR: conformance/mcp-modern-boot35-conformance-fixture/target/conformance-results
         run: |

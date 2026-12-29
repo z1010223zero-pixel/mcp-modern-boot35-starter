@@ -22,12 +22,12 @@ All checks below must pass cleanly on the exact release-candidate commit SHA (ve
 - [x] **Host A (`poc/host-a-vanilla`)**: `mvn -B test` + `scripts/verify_bom_versions.py --self-test` + strict resolved-GAV BOM check (`BOM_VERIFY_OK`).
 - [x] **Host B Path B1 (`poc/host-b-spring-ai-11`)**: `mvn -B test` + strict resolved-GAV BOM check (`BOM_VERIFY_OK`).
 - [x] **Host B Path B2 negative probe (`poc/host-b-spring-ai-11`)**: `mvn -B -Plegacy-mcp-coexistence test` fails startup as expected with `NoClassDefFoundError: io/modelcontextprotocol/json/jackson/JacksonMcpJsonMapper`.
-- [x] **Starter (`starter/mcp-modern-boot35-starter`)**: `mvn -B install` (`34/34` real embedded Tomcat HTTP + `McpClient.sync` tests) + `BOM_VERIFY_OK`.
-- [x] **Minimal Packaged-JAR Consumer (`starter/mcp-modern-boot35-consumer-smoke`)**: `mvn -B test` (`5/5` tests including strict `META-INF/spring-configuration-metadata.json` verification from the installed JAR) + zero `spring-security`/`spring-ai` leakage + exact Boot `3.5.16` core versions.
+- [x] **Starter (`starter/mcp-modern-boot35-starter`)**: `mvn -B install` (`40/40` real embedded Tomcat HTTP + `McpClient.sync` tests, including zero-downtime HMAC key rotation & fail-fast guards) + `BOM_VERIFY_OK`.
+- [x] **Minimal Packaged-JAR Consumer (`starter/mcp-modern-boot35-consumer-smoke`)**: `mvn -B test` (`5/5` tests including strict 16-property `META-INF/spring-configuration-metadata.json` verification from the installed JAR) + zero `spring-security`/`spring-ai` leakage + exact Boot `3.5.16` core versions.
 - [x] **Post-Migration Synthetic Demo (`examples/order-service-migration-demo`)**: `mvn -B test` (`5/5` tests including loopback-only defaults & `OrderDemoStartupGuard` negative controls) + `BOM_VERIFY_OK`.
 - [x] **External Official Conformance (`conformance/mcp-modern-boot35-conformance-fixture`)**:
-  - `python3 conformance/test_conformance_harness.py` (`3/3` safety & receipt verifier positive/negative self-tests).
-  - `bash conformance/run-official-conformance.sh` (`@modelcontextprotocol/conformance@0.2.0`, `--spec-version 2026-07-28`, `11/11` applicable core scenarios, `RECEIPT_VERIFY_OK: passed=46 failed=0 warnings=0 skipped=5 info=1`, `CONFORMANCE_FIXTURE_BOM_OK`).
+  - `python3 conformance/test_conformance_harness.py` (`5/5` safety, MRTR contract, unknown-scenario, & receipt verifier positive/negative self-tests).
+  - `bash conformance/run-official-conformance.sh` (`@modelcontextprotocol/conformance@0.2.0`, `--spec-version 2026-07-28`, `24/24` tools-focused core + MRTR scenarios, `RECEIPT_VERIFY_OK: passed=80 failed=0 warnings=0 skipped=5 info=1`, `CONFORMANCE_FIXTURE_BOM_OK`).
   - CI artifact `official-conformance-2026-07-28-results` (raw `checks.json` + `conformance-receipt.json` with 64-hex `starter_jar_sha256`) uploaded and inspectable.
 
 ---
@@ -50,8 +50,8 @@ Before `starter/mcp-modern-boot35-starter` can be published to Maven Central (or
 - [x] **Public Repository Hygiene**: Zero personal identity/contact data, homelab hostnames/IPs, private filesystem paths, real tokens/secrets, or real business data in tracked files or commit history.
 - [x] **Loopback-Only Example & Fixture Defaults**: Both `examples/order-service-migration-demo` (`OrderDemoStartupGuard`) and `conformance/mcp-modern-boot35-conformance-fixture` (`LoopbackOnlyGuard`) bind strictly to `127.0.0.1` and fail fast on non-loopback misconfiguration.
 - [x] **Explicit Scope Boundaries Documented in `README.md` & Conformance `README.md`**:
-  - Tools-focused Starter: `resources-*`, `prompts-*`, `completion-complete`, `caching`, and optional `tasks-*` extensions are out of scope.
-  - External official conformance covers `11` core `2026-07-28` scenarios (`46` passed, `5` `SKIPPED` subscription checks, `1` `INFO` on `server-sse-multiple-streams` JSON response); MRTR (`input-required-result-*`) external conformance fixture scenarios remain a follow-up (multi-node stateless MRTR is currently covered by Starter integration tests).
+  - Tools-focused Starter: `resources-*`, `prompts-*`, `completion-complete`, `caching`, `input-required-result-non-tool-request` (`prompts/get`), and optional `tasks-*` extensions are out of scope.
+  - External official conformance covers `24` tools-focused `2026-07-28` scenarios (`11` core + `13` MRTR `input-required-result-*`; `80` passed, `5` `SKIPPED` subscription checks, `1` `INFO` on `server-sse-multiple-streams` JSON response).
   - Security boundaries: host application owns HTTP authentication (`SecurityFilterChain`) and rate limiting; `HmacRequestStateCodec` provides integrity/authenticity (not encryption); `McpSyncStreamingGuard` is an opt-in cooperative cancellation helper.
   - Lifecycle note: Spring Boot `3.5.x` OSS support ended on `2026-06-30` (`3.5.16` is the final OSS release; commercial support continues through `2032-06-30`).
 

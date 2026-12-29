@@ -187,6 +187,19 @@ SCENARIOS=(
   tools-call-with-progress
   server-sse-multiple-streams
   dns-rebinding-protection
+  input-required-result-basic-elicitation
+  input-required-result-basic-sampling
+  input-required-result-basic-list-roots
+  input-required-result-request-state
+  input-required-result-multiple-input-requests
+  input-required-result-multi-round
+  input-required-result-missing-input-response
+  input-required-result-result-type
+  input-required-result-unsupported-methods
+  input-required-result-tampered-state
+  input-required-result-capability-check
+  input-required-result-ignore-extra-params
+  input-required-result-validate-input
 )
 
 EXIT_CODES_FILE="${RUN_DIR}/scenario-exit-codes.json"
