@@ -6,13 +6,12 @@
 
 ---
 
-## 1. Independent Audit & Issue Clearance Gate (`BLOCKED`)
+## 1. Independent Audit & Issue Clearance Gate (`CLEARED ON SNAPSHOT — RE-VERIFY ON FINAL RC`)
 
 - [x] M0 PoC findings (`DOT-001`..`DOT-007`, Issue `#1`) independently `VERIFIED` / `CLOSED` by Dot.
 - [x] M1 Starter findings (`DOT-008`..`DOT-016`, Issues `#2` & `#3`) independently `VERIFIED` / `CLOSED` by Dot.
-- [x] M2 internal protocol suite, post-migration demo, & conformance output safety findings (`DOT-017`, `DOT-018`, `DOT-019`) independently `VERIFIED` by Dot (latest audit `origin/dot-audit@53cd0cfa3cfa421daf8dde2e06950391a8d53ae0`).
-- [ ] **`DOT-020` (P2)** independently `VERIFIED` by Dot on `origin/dot-audit` (follow-up fix for full 46-check ID/count contract, explicit `SKIPPED`/`INFO` allowlists, and per-scenario runner exit-code binding committed as `21861c97848f33f5fa85c8a3dce8f70fbf9ba62a`, `READY_FOR_REVIEW`).
-- [ ] Zero `OPEN` or `REOPENED` items in `docs/REVIEW_TRACKER.md` and zero open GitHub Issues on the exact release-candidate commit SHA.
+- [x] M2 findings (`DOT-017`, `DOT-018`, `DOT-019`, `DOT-020`) independently `VERIFIED` by Dot on `main@7b52087f4e3a2f4a9e8271eb7c1ff5c5f2a4f1a2` + CI run `52515404357` (`origin/dot-audit@4bbc80376a93f530b4fb3f2deee6eb5ebafcd6d1`).
+- [ ] Re-verify zero `OPEN` or `REOPENED` items in `docs/REVIEW_TRACKER.md` and zero open GitHub Issues on the exact final release-candidate commit SHA after human packaging decisions (Section 3) are completed.
 
 ---
 
