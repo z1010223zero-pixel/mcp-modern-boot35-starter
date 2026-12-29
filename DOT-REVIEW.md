@@ -326,3 +326,13 @@ M1 独立制品接入及两项原缺陷实质闭合；新增队列 P2 与上述�
 - DOT001–020仍限定VERIFIED，#1–3 CLOSED。外部MRTR、完整适用37/13范围、跨OS、正式发布验收仍待；不批准发布。
 
 本轮仅更新独立审计文档，不新增Issue或修改生产代码。
+
+
+## 审核记录 029 · 2026-12-30 01:26（UTC+8）
+
+审核对象：[main@dec6343](https://github.com/z1010223zero-pixel/mcp-modern-boot35-starter/commit/dec6343c1db1430214b961a9d3c04abb7546fee8)，完整 SHA `dec6343c1db1430214b961a9d3c04abb7546fee8`；独立模型 GPT-6.2 Astra Ultra。相对上轮向前2、落后0，17文件，基础保护和审计链一致。[CI 52567262767/job162649718989](https://github.com/z1010223zero-pixel/mcp-modern-boot35-starter/actions/runs/52567262767/job/162649718989)：JDK17 14+9+40+5+5=73/73，无失败或跳过，MultiSSE2/2、MultiNode4/4、startup7/7、4模块BOM及fixture BOM通过；harness5/5。官方0.2.0固定24/24场景，80成功/0失败/0警告/5跳/1INFO，VERIFY_RC0；独立对照源码要求的80个检查ID出现次数与原CI日志完全匹配。JAR摘要前缀a73de88d032219d0，artifact18162519784 29033B sha256:1ed33a61229d7b9efdffd33dd7e61faab649f77232f1fdd628d45c6a025cc4ac（日志，未下载解包）。未在本地重跑项目。
+
+- **工具型 MRTR 官方扩展 · VERIFIED（固定13新增场景）**：verify_conformance_results.py:82–140 与新增fixture工具、CI真实外部runner对照，34项新检查全过，含多轮、输入结构、能力限制及拒绝无效状态。此前11场景46项仍过；5跳为订阅，INFO为JSON响应。不是全部37 scored/13 unscored或任意跨进程、业务幂等性证明。
+- **DOT-022 · P1 · OPEN（HMAC轮换可用性/文档契约）**：RotatingRequestStateCodec:19–22 推荐直接滚动切换主签发密钥并保留旧验证密钥，而:38–55 始终以主密钥签发。McpModernStarterMultiNodeAndShutdownRealHttpTest:497–525 已实际断言轮换节点新签发状态在尚未轮换节点被拒绝；因此现有测试证明新节点接受旧状态、旧键退休后拒绝及新签发验证，但不证明混合部署期间零停机。建议分阶段：所有副本先预配置兼容验证集合且仍由旧键签发，再逐步切换签发主键，最后一次旧签发后至少保留旧键有效期，之后退休；或明确需要原子切换/流量隔离前提。验收应覆盖混合阶段两个方向的真实HTTP续接、退休后拒绝、保持原有身份/有效期限制和无副作用负控。此为测试自身显示的可用性边界，不代表已发生生产故障。
+- **DOT-021 · P2 · OPEN**：SSE测试代码本轮未修改，先前双首帧后断连、完整流终态及范围文档的验收待补。三路实际并发原限定结果保持。
+- DOT001–020与#1–3维持原限定VERIFIED/CLOSED；完整适用conformance、独立跨进程和发布仍待，不新增Issue、不修改main。
