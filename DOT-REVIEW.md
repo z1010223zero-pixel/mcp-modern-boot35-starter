@@ -307,3 +307,12 @@ M1 独立制品接入及两项原缺陷实质闭合；新增队列 P2 与上述�
 - **DOT-019 · P1 · VERIFIED（原输出目录误清空范围）**：run-official-conformance.sh:34–48只新建独占目录，不清理父或旧目录；test_conformance_harness.py:59–138危险/冲突/失败哨兵控制由CI通过。53–67仍共享Maven build产物，非同一checkout的并行安全保证，若并行运行须隔离build根或明确串行。
 - **DOT-020 · P2 · PARTIAL**：run-official-conformance.sh:79–102,104–175,194–198 活子进程、每轮Modern身份匹配与场景前存活，verify_conformance_results.py:65–141 唯一非空checks.json、必要ID、拒失败/警告/全跳过；真实11场景及CI上传回执有进展。原回执门槛仍有两项有限差距：12–34只列出部分核心必要检查，补齐固定fixture/runner实际应通过的ID和明确允许跳过/INFO清单（如已执行的版本头不匹配检查）；200–235在处理runner非零退出前可生成独立PASS回执，归档应反映每场景实际退出与全局最终结论。补缺失一项必需检查和完整checks但runner非零的负控，不只看退出或总数。本轮没有发现实际串服务或漏跑；仍非37/13完整认证、MRTR及实际多SSE流并发测试。
 - DOT001–019原限定VERIFIED、#1–3 CLOSED。发布清单已明确BLOCKED；不批准发布。仅维护独立审计文档。
+
+## 审核记录 026 · 2026-12-29 20:26（UTC+8）
+
+审核对象：[main@7b52087](https://github.com/z1010223zero-pixel/mcp-modern-boot35-starter/commit/7b52087f4e3a2f4a9e8271eb7c1ff5c5f2a4f1a2)，完整 SHA `7b52087f4e3a2f4a9e8271eb7c1ff5c5f2a4f1a2`；独立模型 GPT-6.2 Astra Ultra。相对上轮向前2、落后0，8个验收脚本/文档文件，无Starter生产代码变化；基础保护及审计链一致。[精确CI 52515404357/job162471241373](https://github.com/z1010223zero-pixel/mcp-modern-boot35-starter/actions/runs/52515404357/job/162471241373) JDK17，Host A14+B1 9+Starter34+独立消费者5+Demo5=67/67，零失败/跳过，四模块各5项BOM及fixture BOM通过；harness 4/4。官方runner 0.2.0/Modern 2026-07-28 实际11/11场景，46成功、0失败/警告、5跳过、1 INFO、VERIFY_RC=0；JAR SHA256日志前缀bba941e239f7e720。[artifact18143065179](https://github.com/z1010223zero-pixel/mcp-modern-boot35-starter/actions/runs/52515404357/artifacts/18143065179) 14200B sha256:0092e7454cb9ff8e8d2e6c299613aa0bf4c2905452e6ef9f27ccaa68bc51766f（元数据及日志，未解包）。独立源码和已有CI核查，无新执行。
+
+- **DOT-020 · P2 · VERIFIED（固定11场景回执门槛）**：verify_conformance_results.py:13–100补齐实际46项成功检查出现次数下限（含版本header mismatch与invalid-meta 400三次）、5项订阅SKIP及1项SSE INFO允许清单；275–311实施校验，日志逐项相符。run-official-conformance.sh:178–228固定11场景并立即记录runner真实退出码，237–253传入统一验证且门控作业；verifier:133–145,316–346,387–394将非零/缺失/非法退出纳入场景及总FAIL。test_conformance_harness.py:230–280缺单项及意外SKIP负控、282–307完整checks但退出1时归档局部/全局FAIL、340–377 header缺失及意外INFO负控均在精确CI通过。限定此固定runner/fixture入口的必要检查及最终判定；不是任意自选场景、防伪或不可增多的精确多重集证明。未独立下载归档或重跑。
+- DOT001–020原限定范围VERIFIED；#1–3保持CLOSED。真实多SSE流、额外MRTR/完整适用范围37评分/13未评分、跨OS/实际取消及正式发布清单仍待。现有核心11场景不能代表全量符合性或生产部署通过；不批准发布。
+
+本轮仅维护独立审计文档。
