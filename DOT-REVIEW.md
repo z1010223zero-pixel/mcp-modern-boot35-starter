@@ -257,3 +257,14 @@ M1 独立制品接入及两项原缺陷实质闭合；新增队列 P2 与上述�
 - #1/#3维持原限定 CLOSED，DOT001–014、016维持限定 VERIFIED。DOT014验收器整数可转换范围补强仍是额外建议（不否先前三负例及实际制品值）；真实跨OS、取消/授权撤销、conformance及业务幂等仍待验证。不自动批准阶段扩展或发布。
 
 本轮仅维护独立审计文档及已授权 Issue。
+
+## 审核记录 021 · 2026-12-29 13:25（UTC+8）
+
+审核对象：[main@a585228](https://github.com/z1010223zero-pixel/mcp-modern-boot35-starter/commit/a5852283011bafb6331f9a39441b1889c87c3dec)，完整 SHA `a5852283011bafb6331f9a39441b1889c87c3dec`；独立模型 GPT-6.2 Astra Ultra。相对上轮向前1、落后0，6个测试与文档文件，无生产代码变化；基础保护与审计链一致。[精确 CI 52454196291/job162267312677](https://github.com/z1010223zero-pixel/mcp-modern-boot35-starter/actions/runs/52454196291/job/162267312677) JDK17：Host A14+B1 9+Starter33（新 conformance 3）+独立消费5=61/61，零失败或跳过；三个模块各5项生产 GAV BOM检查通过。独立源码和原CI核查，未运行仓库代码。
+
+- **新协议集成测试 · VERIFIED（限定内部套件）**：McpModernProtocolConformanceRealHttpTest:135–158,292–312 官方 Java 客户端通过真实 HTTP discovery、list、call、业务错误；回调到达后才释放 gate，证明实际增量 SSE。HTTP 401由宿主测试 SecurityFilterChain:99–109 提供，不是 Starter 自带认证。官方 SDK 客户端互操作不等于官方外部 conformance runner。
+- **DOT-014 补强 VERIFIED**：ConsumerMinimalClasspathRealHttpTest:301–307,463–472 增加 canConvertToInt 与64位溢出负例，既有制品元数据严格检查继续通过。
+- **DOT-017 · P2 · OPEN（新测试验收缺口）**：ConformanceTest:413–419,439–445 对部分 id/code 用可强转的 asInt 而未核对节点类型，:496 的 asBoolean 同样可接受字符串；其他 integral 检查仍需精确宽度。用独立字面协议预期、严格节点类型及全宽数值，增加字符串、越界数、错误ID、字符串布尔等负对照。:390–393 Accept仅断言400，建议同请求正确Accept的成功对照或理由断言，排除无关拒绝。不是已经观察到真实服务端错误。本轮只记录审计文档，不新建Issue或重开原有结案。
+- DOT001–016及#1–3仍限定 VERIFIED/CLOSED。作者标记 M1 完成、M2 进行中；本轮认可新增内部协议测试，正式外部 runner、真实迁移 demo、跨OS/取消等验收及发布清单仍待。不得将全量CI或作者阶段声明当作独立全项或发布签字。
+
+本轮仅维护独立审计文档。
