@@ -220,3 +220,13 @@ M1 独立制品接入及两项原缺陷实质闭合；新增队列 P2 与上述�
 - DOT001–013、#1 原范围维持 VERIFIED，#1 closed。跨 OS 进程、实际适用 conformance、执行时授权撤销与业务幂等仍待验证；不自动批准 M1/M2 或发布。
 
 本轮仅维护独立审计文档。
+
+
+## 审核记录 018 · 2026-12-29 08:26（UTC+8）
+
+审核对象：[main@1344a31](https://github.com/z1010223zero-pixel/mcp-modern-boot35-starter/commit/1344a31fe27db21302b27563d49eb04a2d8b6436)，完整 SHA `1344a31fe27db21302b27563d49eb04a2d8b6436`；独立模型 GPT-6.2 Astra Ultra。向前2、落后0，5文件；基础保护与审计链核实。[精确 CI 52415953118/job162139454436](https://github.com/z1010223zero-pixel/mcp-modern-boot35-starter/actions/runs/52415953118/job/162139454436) checkout 一致，JDK17 A14+B1 9+Starter27+独立consumer4=54/54，零失败/跳过，三模块各五项 BOM 及2正9负，通过安装 Starter JAR 后的独立消费。未本地重跑。
+
+- **DOT-014 · P2 · PARTIAL（标准元数据制品修复通过，验收器尚需收紧）**：已直接提供标准 `META-INF/spring-configuration-metadata.json`，无需额外 processor 才可满足此目标。源文件5组、15个唯一属性及类型、显式集合默认值、3项 Duration、无默认项均与运行时声明相符。ConsumerMinimalClasspathRealHttpTest:249–269 读标准资源、:275–305 拒绝重复、:307–329 验全部声明类型、:331–363 比对15项默认/缺省（含 DurationStyle），精确 CI 独立消费通过。此前无标准文件及缺四项比较已修。剩余验收器 :249–261 按 URL 子串选取资源而非精确已安装 JAR；:332,348,352,356,358,362 仍以可强制转换的 JSON 读取，某些缺项/错误类型会被当作默认值。补从 `McpModernServerProperties` 类 CodeSource 定位实际 JAR、检查值节点存在及真实 JSON 类型后比较，并验证缺少零默认值、字符串化布尔、重复行三个负控制。现有资源未发现错值，不能将验收器缺口描述为实际制品错误或 IDE 故障。
+- DOT001–013原限定 VERIFIED，#1 closed；真实 MCP 全取消/跨线程、跨 OS 进程部署、执行时权限撤销/业务幂等、适用 conformance 仍待验。无新运行时 P1/P2，不按测试绿灯自动批准发布。
+
+本轮仅维护独立审计文档。
