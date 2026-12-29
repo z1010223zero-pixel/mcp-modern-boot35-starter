@@ -230,3 +230,10 @@ M1 独立制品接入及两项原缺陷实质闭合；新增队列 P2 与上述�
 - DOT001–013原限定 VERIFIED，#1 closed；真实 MCP 全取消/跨线程、跨 OS 进程部署、执行时权限撤销/业务幂等、适用 conformance 仍待验。无新运行时 P1/P2，不按测试绿灯自动批准发布。
 
 本轮仅维护独立审计文档。
+
+## 外部意见独立复核 · 2026-12-29（UTC+8）
+
+本次针对外部意见的单点源码核验：main `8b3c66fc092d9274e550af63f75ce83d7e24a36f`，[精确 CI](https://github.com/z1010223zero-pixel/mcp-modern-boot35-starter/actions/runs/52426372741) 55/55；不是该 SHA 的完整产品审计。
+- **DOT-015 · P2 · OPEN**：[ #2 异步身份一致性](https://github.com/z1010223zero-pixel/mcp-modern-boot35-starter/issues/2)。明确快照与执行时语义，补宿主可变上下文及独立容器的合成验证。默认 ThreadLocal clearContext 本身不改变原对象，不能断言生产越权；未观察越权。
+- **DOT-016 · P2 · OPEN**：[ #3 流式观测关联缺失](https://github.com/z1010223zero-pixel/mcp-modern-boot35-starter/issues/3)，宿主替换过滤器且流式 body 未执行时缺少明确生命周期结束路径；用合成 start/stop 恰一次回归，非已实测堆泄漏。
+- 不采纳“等待异步返回值”：官方 Java SDK v2.2.1 的 closeGracefully 返回 void，PoC /mcp 已要求认证；测试 gate 的示例边界可文档说明，不作为生产安全缺陷。#1 保持关闭。DOT014 新验收器变更待本轮完整审计核验，本次未独立执行新增用例。
