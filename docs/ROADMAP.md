@@ -29,7 +29,7 @@ This project follows a strict gate-driven progression. Do **not** expand into mu
 - [x] Starter-level multi-node HTTP MRTR continuation & real Spring Boot container graceful shutdown under active in-flight SSE (`McpModernStarterMultiNodeAndShutdownRealHttpTest`, `SmartLifecycle` phase `0` stopping after Tomcat drain)
 - [x] Optional Micrometer `Observation` integration (`McpModernObservationAutoConfiguration`, `McpModernObservationFilter`, `McpModernToolObservationCustomizer`, `McpModernToolCustomizer` SPI; strictly allowlisted low-cardinality tags, zero PII/argument capture, async SSE lifecycle, `mcp.modern.server.observation.enabled`, verified by `McpModernObservationRealHttpTest`)
 - [x] Packaged Spring Boot configuration metadata (`META-INF/spring-configuration-metadata.json` covering all 15 `mcp.modern.server.*` properties, verified against `McpModernServerProperties` defaults in `mcp-modern-boot35-consumer-smoke`)
-- [ ] Independent audit by Dot on `starter/mcp-modern-boot35-starter` (`DOT-008`..`DOT-013` verified; latest real-`/mcp` disconnect/custom-repo & packaged metadata hardening pending Dot re-check)
+- [ ] Independent audit by Dot on `starter/mcp-modern-boot35-starter` (`DOT-008`..`DOT-014` & `DOT-016` verified; `DOT-015` single-sample follow-up pending Dot re-check)
 
 ## M2: Conformance & Release Readiness (Pending M1)
 
