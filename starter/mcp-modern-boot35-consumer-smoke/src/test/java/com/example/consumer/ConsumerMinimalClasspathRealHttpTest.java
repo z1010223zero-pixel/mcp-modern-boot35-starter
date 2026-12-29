@@ -23,6 +23,7 @@ import io.modelcontextprotocol.modern.server.transport.HttpServletMcpTransport;
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.autoconfigure.EnableAutoConfiguration;
 import org.springframework.boot.builder.SpringApplicationBuilder;
+import org.springframework.boot.convert.DurationStyle;
 import org.springframework.boot.web.servlet.context.ServletWebServerApplicationContext;
 import org.springframework.context.ConfigurableApplicationContext;
 import org.springframework.context.annotation.Bean;
@@ -240,71 +241,124 @@ public class ConsumerMinimalClasspathRealHttpTest {
     }
 
     @Test
-    void packagedStarterJarShipsValidSpringConfigurationMetadataMatchingProperties() throws Exception {
+    void packagedStarterJarShipsStandardSpringConfigurationMetadataMatchingAllProperties() throws Exception {
         McpModernServerProperties defaults = new McpModernServerProperties();
+        ClassLoader cl = McpModernServerProperties.class.getClassLoader();
+
         URL starterMetadataUrl = null;
-        Enumeration<URL> resources = McpModernServerProperties.class.getClassLoader()
-            .getResources("META-INF/additional-spring-configuration-metadata.json");
+        Enumeration<URL> resources = cl.getResources("META-INF/spring-configuration-metadata.json");
         while (resources.hasMoreElements()) {
             URL url = resources.nextElement();
             if (url.toString().contains("mcp-modern-boot35-starter")) {
+                assertThat(starterMetadataUrl)
+                    .as("Expected exactly one META-INF/spring-configuration-metadata.json in packaged starter JAR")
+                    .isNull();
                 starterMetadataUrl = url;
-                break;
             }
         }
         assertThat(starterMetadataUrl)
-            .as("META-INF/additional-spring-configuration-metadata.json inside packaged mcp-modern-boot35-starter JAR")
+            .as("Standard META-INF/spring-configuration-metadata.json inside packaged mcp-modern-boot35-starter JAR")
             .isNotNull();
+
+        // Ensure build-time-only additional-spring-configuration-metadata.json is not shipped orphaned in starter JAR
+        Enumeration<URL> additional = cl.getResources("META-INF/additional-spring-configuration-metadata.json");
+        while (additional.hasMoreElements()) {
+            assertThat(additional.nextElement().toString()).doesNotContain("mcp-modern-boot35-starter");
+        }
+
         try (InputStream in = starterMetadataUrl.openStream()) {
             JsonNode root = MAPPER.readTree(in);
-            assertThat(root.path("groups").isArray()).isTrue();
-            assertThat(root.path("groups")).hasSize(5);
 
+            // 1. Validate all 5 groups (no duplicates, valid classes, non-blank descriptions)
+            JsonNode groups = root.path("groups");
+            assertThat(groups.isArray()).isTrue();
+            Map<String, JsonNode> groupsByName = new LinkedHashMap<>();
+            for (JsonNode group : groups) {
+                String gName = group.path("name").asText();
+                assertThat(groupsByName.put(gName, group))
+                    .as("Duplicate group name: %s", gName)
+                    .isNull();
+                assertThat(group.path("description").asText()).isNotBlank();
+                assertThat(Class.forName(group.path("type").asText())).isNotNull();
+            }
+            assertThat(groupsByName.keySet()).containsExactlyInAnyOrder(
+                "mcp.modern.server",
+                "mcp.modern.server.state",
+                "mcp.modern.server.spring-ai",
+                "mcp.modern.server.streaming",
+                "mcp.modern.server.observation"
+            );
+
+            // 2. Validate all 15 properties (no duplicates, valid sourceType classes, exact types & defaults)
             JsonNode props = root.path("properties");
             assertThat(props.isArray()).isTrue();
             Map<String, JsonNode> byName = new LinkedHashMap<>();
             for (JsonNode prop : props) {
                 String name = prop.path("name").asText();
                 assertThat(name).startsWith("mcp.modern.server.");
+                assertThat(byName.put(name, prop))
+                    .as("Duplicate property name: %s", name)
+                    .isNull();
                 assertThat(prop.path("description").asText()).isNotBlank();
                 assertThat(prop.path("type").asText()).isNotBlank();
-                byName.put(name, prop);
+                assertThat(Class.forName(prop.path("sourceType").asText())).isNotNull();
             }
 
-            assertThat(byName.keySet()).containsExactlyInAnyOrder(
-                "mcp.modern.server.enabled",
-                "mcp.modern.server.endpoint",
-                "mcp.modern.server.server-name",
-                "mcp.modern.server.server-version",
-                "mcp.modern.server.allowed-origins",
-                "mcp.modern.server.allowed-hosts",
-                "mcp.modern.server.state.hmac-secret",
-                "mcp.modern.server.state.allow-ephemeral-key",
-                "mcp.modern.server.state.ttl",
-                "mcp.modern.server.spring-ai.bridge-enabled",
-                "mcp.modern.server.streaming.default-timeout",
-                "mcp.modern.server.streaming.max-concurrency",
-                "mcp.modern.server.streaming.max-queue-capacity",
-                "mcp.modern.server.streaming.shutdown-grace-period",
-                "mcp.modern.server.observation.enabled"
-            );
+            Map<String, String> expectedTypes = new LinkedHashMap<>();
+            expectedTypes.put("mcp.modern.server.enabled", "java.lang.Boolean");
+            expectedTypes.put("mcp.modern.server.endpoint", "java.lang.String");
+            expectedTypes.put("mcp.modern.server.server-name", "java.lang.String");
+            expectedTypes.put("mcp.modern.server.server-version", "java.lang.String");
+            expectedTypes.put("mcp.modern.server.allowed-origins", "java.util.List<java.lang.String>");
+            expectedTypes.put("mcp.modern.server.allowed-hosts", "java.util.List<java.lang.String>");
+            expectedTypes.put("mcp.modern.server.state.hmac-secret", "java.lang.String");
+            expectedTypes.put("mcp.modern.server.state.allow-ephemeral-key", "java.lang.Boolean");
+            expectedTypes.put("mcp.modern.server.state.ttl", "java.time.Duration");
+            expectedTypes.put("mcp.modern.server.spring-ai.bridge-enabled", "java.lang.Boolean");
+            expectedTypes.put("mcp.modern.server.streaming.default-timeout", "java.time.Duration");
+            expectedTypes.put("mcp.modern.server.streaming.max-concurrency", "java.lang.Integer");
+            expectedTypes.put("mcp.modern.server.streaming.max-queue-capacity", "java.lang.Integer");
+            expectedTypes.put("mcp.modern.server.streaming.shutdown-grace-period", "java.time.Duration");
+            expectedTypes.put("mcp.modern.server.observation.enabled", "java.lang.Boolean");
 
-            assertThat(byName.get("mcp.modern.server.enabled").path("defaultValue").asBoolean()).isEqualTo(defaults.isEnabled());
-            assertThat(byName.get("mcp.modern.server.endpoint").path("defaultValue").asText()).isEqualTo(defaults.getEndpoint());
-            assertThat(byName.get("mcp.modern.server.server-name").path("defaultValue").asText()).isEqualTo(defaults.getServerName());
-            assertThat(byName.get("mcp.modern.server.server-version").path("defaultValue").asText()).isEqualTo(defaults.getServerVersion());
+            assertThat(byName.keySet()).containsExactlyInAnyOrderElementsOf(expectedTypes.keySet());
+            for (Map.Entry<String, String> entry : expectedTypes.entrySet()) {
+                assertThat(byName.get(entry.getKey()).path("type").asText())
+                    .as("type for %s", entry.getKey())
+                    .isEqualTo(entry.getValue());
+            }
+
+            // 3. Verify ALL 15 default values (11 scalar/list + 3 Duration + 1 intentionally absent hmac-secret)
+            assertThat(byName.get("mcp.modern.server.enabled").path("defaultValue").asBoolean())
+                .isEqualTo(defaults.isEnabled());
+            assertThat(byName.get("mcp.modern.server.endpoint").path("defaultValue").asText())
+                .isEqualTo(defaults.getEndpoint());
+            assertThat(byName.get("mcp.modern.server.server-name").path("defaultValue").asText())
+                .isEqualTo(defaults.getServerName());
+            assertThat(byName.get("mcp.modern.server.server-version").path("defaultValue").asText())
+                .isEqualTo(defaults.getServerVersion());
             assertThat(MAPPER.convertValue(byName.get("mcp.modern.server.allowed-origins").path("defaultValue"), List.class))
                 .isEqualTo(defaults.getAllowedOrigins());
             assertThat(MAPPER.convertValue(byName.get("mcp.modern.server.allowed-hosts").path("defaultValue"), List.class))
                 .isEqualTo(defaults.getAllowedHosts());
+
+            assertThat(byName.get("mcp.modern.server.state.hmac-secret").has("defaultValue")).isFalse();
+            assertThat(defaults.getState().getHmacSecret()).isNull();
+
             assertThat(byName.get("mcp.modern.server.state.allow-ephemeral-key").path("defaultValue").asBoolean())
                 .isEqualTo(defaults.getState().isAllowEphemeralKey());
+            assertThat(DurationStyle.detectAndParse(byName.get("mcp.modern.server.state.ttl").path("defaultValue").asText()))
+                .isEqualTo(defaults.getState().getTtl());
             assertThat(byName.get("mcp.modern.server.spring-ai.bridge-enabled").path("defaultValue").asBoolean())
                 .isEqualTo(defaults.getSpringAi().isBridgeEnabled());
+            assertThat(DurationStyle.detectAndParse(byName.get("mcp.modern.server.streaming.default-timeout").path("defaultValue").asText()))
+                .isEqualTo(defaults.getStreaming().getDefaultTimeout());
             assertThat(byName.get("mcp.modern.server.streaming.max-concurrency").path("defaultValue").asInt())
                 .isEqualTo(defaults.getStreaming().getMaxConcurrency());
             assertThat(byName.get("mcp.modern.server.streaming.max-queue-capacity").path("defaultValue").asInt())
                 .isEqualTo(defaults.getStreaming().getMaxQueueCapacity());
+            assertThat(DurationStyle.detectAndParse(byName.get("mcp.modern.server.streaming.shutdown-grace-period").path("defaultValue").asText()))
+                .isEqualTo(defaults.getStreaming().getShutdownGracePeriod());
             assertThat(byName.get("mcp.modern.server.observation.enabled").path("defaultValue").asBoolean())
                 .isEqualTo(defaults.getObservation().isEnabled());
         }
