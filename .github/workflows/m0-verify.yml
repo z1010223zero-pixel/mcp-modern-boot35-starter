@@ -89,5 +89,18 @@ jobs:
         with:
           node-version: '22'
 
-      - name: M2 External Official Conformance - Run @modelcontextprotocol/conformance@0.2.0 (11 core 2026-07-28 scenarios)
-        run: bash conformance/run-official-conformance.sh
+      - name: M2 External Official Conformance - Run harness self-tests & @modelcontextprotocol/conformance@0.2.0 (11 core 2026-07-28 scenarios)
+        env:
+          CONFORMANCE_OUTPUT_DIR: conformance/mcp-modern-boot35-conformance-fixture/target/conformance-results
+        run: |
+          python3 conformance/test_conformance_harness.py
+          bash conformance/run-official-conformance.sh
+
+      - name: Upload Official Conformance Raw Artifacts (checks.json & conformance-receipt.json)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: official-conformance-2026-07-28-results
+          path: conformance/mcp-modern-boot35-conformance-fixture/target/conformance-results/
+          if-no-files-found: error
+          retention-days: 14

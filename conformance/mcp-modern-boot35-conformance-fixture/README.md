@@ -2,13 +2,16 @@
 
 This loopback-only Spring Boot `3.5.16` harness runs `mcp-modern-boot35-starter` (`0.1.0-SNAPSHOT`) against the official external **`@modelcontextprotocol/conformance@0.2.0`** test runner on the **`2026-07-28`** wire specification without overriding any Spring Boot `3.5.16` parent BOM core versions.
 
-## Safety Boundary
+## Safety & Receipt Integrity (`DOT-019`, `DOT-020`)
 - Bound strictly to `127.0.0.1` (`server.address: 127.0.0.1`) and enforced at startup by `ConformanceFixtureApplication.LoopbackOnlyGuard` (fails fast with `IllegalStateException` if configured to wildcard or non-loopback).
+- **Exclusive per-run output directory**: `conformance/run-official-conformance.sh` never clears or deletes `CONFORMANCE_OUTPUT_DIR`; it rejects dangerous system/home/file paths and existing `CONFORMANCE_RUN_DIR` conflicts, and allocates a fresh `run-<RUN_ID>-XXXXXX` subdirectory so caller files remain untouched.
+- **Process- and identity-bound readiness**: Defaults to an ephemeral free loopback port and passes a unique per-run `--mcp.modern.server.server-name=mcp-modern-boot35-conformance-<RUN_ID>`, verifying `kill -0` on the spawned child JVM and exact `_meta['io.modelcontextprotocol/serverInfo'].name` match via `POST /mcp` (`server/discover`) before running any scenario.
+- **Strict raw `checks.json` & artifact-digest receipt**: `conformance/verify_conformance_results.py` parses every scenario's raw `checks.json`, enforces `failed == 0`, `warnings == 0`, `passed > 0` (rejecting all-skipped/empty receipts), required check IDs per scenario, and records the resolved `mcp-modern-boot35-starter-*.jar` SHA-256 + runner version in `conformance-receipt.json` (uploaded alongside raw `checks.json` in CI).
 - Intended exclusively for local and CI protocol conformance verification; not a production server template.
 
 ## Covered Official `2026-07-28` Server Scenarios (11/11 Passing)
-Executed via `conformance/run-official-conformance.sh` with `--spec-version 2026-07-28`:
-1. `server-stateless` (`25/25` checks: `_meta` validation, HTTP `400` on missing `_meta`/protocolVersion/clientCapabilities, optional `clientInfo`, `server/discover`, `serverInfo`, capability matching, `-32022` unsupported version, `-32020` header mismatch, `-32021` missing required client capability with HTTP `400`, HTTP `404` / `-32601` for removed legacy methods `initialize`/`ping`/`logging/setLevel`/`resources/subscribe`/`resources/unsubscribe`, stream purity with `IncompleteResult` only, no unsolicited logs without `_meta.../logLevel`, JSON-RPC `id` preservation)
+Executed via `conformance/run-official-conformance.sh` with `--spec-version 2026-07-28` (`46` passed checks, `0` failed, `0` warnings, `5` skipped subscription checks, `1` info):
+1. `server-stateless` (`25/25` scored checks + `5` `SKIPPED` subscription checks because this tools-focused fixture does not expose `subscriptions/listen`: `_meta` validation, HTTP `400` on missing `_meta`/protocolVersion/clientCapabilities, optional `clientInfo`, `server/discover`, `serverInfo`, capability matching, `-32022` unsupported version, `-32020` header mismatch, `-32021` missing required client capability with HTTP `400`, HTTP `404` / `-32601` for removed legacy methods `initialize`/`ping`/`logging/setLevel`/`resources/subscribe`/`resources/unsubscribe`, stream purity with `IncompleteResult` only, no unsolicited logs without `_meta.../logLevel`, JSON-RPC `id` preservation)
 2. `tools-list` (`4/4` checks including `wire-schema-valid`)
 3. `tools-call-simple-text` (`2/2` checks)
 4. `tools-call-image` (`2/2` checks)
@@ -17,7 +20,7 @@ Executed via `conformance/run-official-conformance.sh` with `--spec-version 2026
 7. `tools-call-mixed-content` (`2/2` checks)
 8. `tools-call-error` (`2/2` checks)
 9. `tools-call-with-progress` (`2/2` checks)
-10. `server-sse-multiple-streams` (`1/1` check)
+10. `server-sse-multiple-streams` (`1/1` passed check `server-accepts-multiple-post-streams` + `1` `INFO` noting JSON responses because SSE streams are optional for non-streaming calls)
 11. `dns-rebinding-protection` (`2/2` checks: non-localhost `Host`/`Origin` rejected, valid localhost accepted)
 
 ## Explicit Scope Boundaries (Not Covered by This Harness)
@@ -31,5 +34,6 @@ Requires JDK 17, Maven 3.8+, and Node.js 22+:
 
 ```bash
 mvn -f starter/mcp-modern-boot35-starter/pom.xml -B install
+python3 conformance/test_conformance_harness.py
 bash conformance/run-official-conformance.sh
 ```
