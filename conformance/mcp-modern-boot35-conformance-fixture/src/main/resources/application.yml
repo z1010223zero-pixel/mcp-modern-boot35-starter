@@ -1,0 +1,38 @@
+server:
+  address: 127.0.0.1
+  port: ${CONFORMANCE_PORT:18080}
+  shutdown: graceful
+
+spring:
+  application:
+    name: mcp-modern-boot35-conformance-fixture
+  lifecycle:
+    timeout-per-shutdown-phase: 10s
+
+mcp:
+  modern:
+    server:
+      enabled: true
+      endpoint: /mcp
+      server-name: mcp-modern-boot35-conformance-fixture
+      server-version: 0.1.0-SNAPSHOT
+      allowed-origins:
+        - http://localhost:*
+        - http://127.0.0.1:*
+        - http://[::1]:*
+      allowed-hosts:
+        - localhost:*
+        - 127.0.0.1:*
+        - "[::1]:*"
+        - localhost
+        - 127.0.0.1
+        - "[::1]"
+      state:
+        hmac-secret: ${MCP_MODERN_HMAC_SECRET:}
+        allow-ephemeral-key: ${MCP_MODERN_ALLOW_EPHEMERAL_KEY:true}
+        ttl: 10m
+      streaming:
+        default-timeout: 15s
+        max-concurrency: 16
+        max-queue-capacity: 0
+        shutdown-grace-period: 5s

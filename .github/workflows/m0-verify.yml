@@ -83,3 +83,11 @@ jobs:
           mvn -B test
           mvn -B dependency:tree -DoutputFile=target/ci-dep-tree.txt
           python3 ../../scripts/verify_bom_versions.py target/ci-dep-tree.txt
+
+      - name: Set up Node.js 22 for official MCP Conformance Runner
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: M2 External Official Conformance - Run @modelcontextprotocol/conformance@0.2.0 (11 core 2026-07-28 scenarios)
+        run: bash conformance/run-official-conformance.sh
