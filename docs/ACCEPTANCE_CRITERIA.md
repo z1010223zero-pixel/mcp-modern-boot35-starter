@@ -29,7 +29,7 @@
 ### M0 Day 3 (Security & Go/No-Go)
 - [x] Explicit shared-key `HmacRequestStateCodec` verification (cross-instance resume, wrong-key/tamper/principal/tenant/TTL rejection, and plaintext non-confidentiality check in `HostADay3VerificationTest`).
 - [x] Real two-node embedded Tomcat `10.1.55` HTTP MRTR continuation verified (`HostAMultiNodeMrtrHttpTest`: Node 1 seals `requestState` via shared-key `HmacRequestStateCodec`, Node 2 resumes over HTTP, and cross-principal hijack / mid-token tamper are rejected with HTTP `400` + JSON-RPC `-32602`).
-- [ ] Business-level MRTR idempotency / external replay deduplication (host-application scope; multi-key zero-downtime HMAC rotation is now implemented in the Starter via `mcp.modern.server.state.previous-hmac-secrets`).
+- [ ] Business-level MRTR idempotency / external replay deduplication (host-application scope; 3-phase zero-downtime HMAC key rotation is implemented in the Starter via `mcp.modern.server.state.verification-hmac-secrets`).
 - [ ] Independent review by Dot (`dot-audit/DOT-REVIEW.md`) and final M0 Go/No-Go decision before M1 Starter expansion.
 
 ## 3. Audit & Verification Policy

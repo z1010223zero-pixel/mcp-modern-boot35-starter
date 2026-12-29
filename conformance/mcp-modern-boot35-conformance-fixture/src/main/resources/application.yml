@@ -15,7 +15,7 @@ mcp:
       enabled: true
       endpoint: /mcp
       server-name: mcp-modern-boot35-conformance-fixture
-      server-version: 0.1.0-SNAPSHOT
+      server-version: 0.1.0
       allowed-origins:
         - http://localhost:*
         - http://127.0.0.1:*

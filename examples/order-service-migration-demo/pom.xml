@@ -13,7 +13,7 @@
 
     <groupId>com.example.orders</groupId>
     <artifactId>order-service-migration-demo</artifactId>
-    <version>0.1.0-SNAPSHOT</version>
+    <version>0.1.0</version>
     <name>Order Service Spring Boot 3.5 MCP Modern Migration Demo</name>
     <description>Realistic Spring Boot 3.5.16 + Spring AI 1.1.8 enterprise service migrated from legacy MCP to stateless MCP 2026-07-28 via mcp-modern-boot35-starter without overriding Boot 3.5.16 parent BOM core versions.</description>
 
@@ -25,9 +25,9 @@
     <dependencies>
         <!-- Modern MCP 2026-07-28 Starter (replaces legacy spring-ai-starter-mcp-server-webmvc:1.1.8) -->
         <dependency>
-            <groupId>io.github.mcpmodern</groupId>
+            <groupId>io.github.z1010223zero-pixel</groupId>
             <artifactId>mcp-modern-boot35-starter</artifactId>
-            <version>0.1.0-SNAPSHOT</version>
+            <version>0.1.0</version>
         </dependency>
 
         <!-- Existing Spring AI 1.1.8 @Tool / @ToolParam model API kept untouched (Path B1) -->

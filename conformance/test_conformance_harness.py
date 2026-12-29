@@ -155,7 +155,7 @@ class ConformanceHarnessSafetyAndReceiptTests(unittest.TestCase):
     def test_dot020_receipt_verifier_positive_and_negative_controls(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             tmp_path = Path(tmp)
-            fake_jar = tmp_path / "mcp-modern-boot35-starter-0.1.0-SNAPSHOT.jar"
+            fake_jar = tmp_path / "mcp-modern-boot35-starter-0.1.0.jar"
             fake_jar.write_bytes(b"PK\x03\x04synthetic-jar-bytes")
 
             # Positive control: complete valid tools-list receipt + exit code 0
@@ -342,7 +342,7 @@ class ConformanceHarnessSafetyAndReceiptTests(unittest.TestCase):
 
         with tempfile.TemporaryDirectory() as tmp:
             tmp_path = Path(tmp)
-            fake_jar = tmp_path / "mcp-modern-boot35-starter-0.1.0-SNAPSHOT.jar"
+            fake_jar = tmp_path / "mcp-modern-boot35-starter-0.1.0.jar"
             fake_jar.write_bytes(b"PK\x03\x04synthetic-jar-bytes")
 
             # Build full server-stateless checks minus sep-2575-http-server-header-mismatch-400
@@ -379,7 +379,7 @@ class ConformanceHarnessSafetyAndReceiptTests(unittest.TestCase):
     def test_mrtr_receipt_contract_enforces_required_checks_and_rejects_unknown_scenario(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             tmp_path = Path(tmp)
-            fake_jar = tmp_path / "mcp-modern-boot35-starter-0.1.0-SNAPSHOT.jar"
+            fake_jar = tmp_path / "mcp-modern-boot35-starter-0.1.0.jar"
             fake_jar.write_bytes(b"PK\x03\x04synthetic-jar-bytes")
 
             multi_round_valid = [
