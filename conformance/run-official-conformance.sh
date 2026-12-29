@@ -189,6 +189,9 @@ SCENARIOS=(
   dns-rebinding-protection
 )
 
+EXIT_CODES_FILE="${RUN_DIR}/scenario-exit-codes.json"
+echo "{}" > "${EXIT_CODES_FILE}"
+
 PASS=0
 FAIL=0
 for sc in "${SCENARIOS[@]}"; do
@@ -197,39 +200,54 @@ for sc in "${SCENARIOS[@]}"; do
     exit 1
   fi
   echo "=== [official @modelcontextprotocol/conformance@${RUNNER_VERSION}] scenario=${sc} ==="
+  set +e
   if [ -n "${CONFORMANCE_BIN:-}" ]; then
-    if "${CONFORMANCE_BIN}" server \
+    "${CONFORMANCE_BIN}" server \
       --url "http://127.0.0.1:${PORT}/mcp" \
       --spec-version 2026-07-28 \
       --scenario "${sc}" \
-      --output-dir "${RUN_DIR}"; then
-      PASS=$((PASS + 1))
-    else
-      FAIL=$((FAIL + 1))
-    fi
+      --output-dir "${RUN_DIR}"
+    SC_RC=$?
   else
-    if npx --yes "@modelcontextprotocol/conformance@${RUNNER_VERSION}" server \
+    npx --yes "@modelcontextprotocol/conformance@${RUNNER_VERSION}" server \
       --url "http://127.0.0.1:${PORT}/mcp" \
       --spec-version 2026-07-28 \
       --scenario "${sc}" \
-      --output-dir "${RUN_DIR}"; then
-      PASS=$((PASS + 1))
-    else
-      FAIL=$((FAIL + 1))
-    fi
+      --output-dir "${RUN_DIR}"
+    SC_RC=$?
+  fi
+  set -e
+
+  python3 - "${EXIT_CODES_FILE}" "${sc}" "${SC_RC}" <<'PYEOF'
+import json, sys
+from pathlib import Path
+p = Path(sys.argv[1])
+data = json.loads(p.read_text(encoding="utf-8"))
+data[sys.argv[2]] = int(sys.argv[3])
+p.write_text(json.dumps(data, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+PYEOF
+
+  if [ "${SC_RC}" -eq 0 ]; then
+    PASS=$((PASS + 1))
+  else
+    FAIL=$((FAIL + 1))
   fi
 done
 
 EXPECTED_CSV="$(IFS=,; echo "${SCENARIOS[*]}")"
+set +e
 python3 "${ROOT_DIR}/conformance/verify_conformance_results.py" \
   --run-dir "${RUN_DIR}" \
   --starter-jar "${STARTER_JAR}" \
   --runner-version "${RUNNER_VERSION}" \
   --spec-version 2026-07-28 \
   --run-id "${RUN_ID}" \
-  --expected-scenarios "${EXPECTED_CSV}"
+  --expected-scenarios "${EXPECTED_CSV}" \
+  --exit-codes-file "${EXIT_CODES_FILE}"
+VERIFY_RC=$?
+set -e
 
-echo "OFFICIAL_CONFORMANCE_SUMMARY: PASS=${PASS} FAIL=${FAIL} TOTAL=${#SCENARIOS[@]} RUNNER=@modelcontextprotocol/conformance@${RUNNER_VERSION} RUN_DIR=${RUN_DIR}"
-if [ "${FAIL}" -ne 0 ]; then
+echo "OFFICIAL_CONFORMANCE_SUMMARY: PASS=${PASS} FAIL=${FAIL} TOTAL=${#SCENARIOS[@]} VERIFY_RC=${VERIFY_RC} RUNNER=@modelcontextprotocol/conformance@${RUNNER_VERSION} RUN_DIR=${RUN_DIR}"
+if [ "${FAIL}" -ne 0 ] || [ "${VERIFY_RC}" -ne 0 ]; then
   exit 1
 fi

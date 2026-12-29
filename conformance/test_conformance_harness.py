@@ -55,6 +55,21 @@ def _write_scenario(run_dir: Path, scenario: str, checks: list[dict]) -> None:
     (d / "checks.json").write_text(json.dumps(checks), encoding="utf-8")
 
 
+def _write_exit_codes(run_dir: Path, mapping: dict[str, int]) -> Path:
+    p = run_dir / "scenario-exit-codes.json"
+    p.write_text(json.dumps(mapping), encoding="utf-8")
+    return p
+
+
+def _valid_tools_list_checks() -> list[dict]:
+    return [
+        {"id": "tools-list", "status": "SUCCESS"},
+        {"id": "tools-name-format", "status": "SUCCESS"},
+        {"id": "tools-list-deterministic-order", "status": "SUCCESS"},
+        {"id": "wire-schema-valid", "status": "SUCCESS"},
+    ]
+
+
 class ConformanceHarnessSafetyAndReceiptTests(unittest.TestCase):
     def test_dot019_dangerous_and_conflicting_paths_rejected_without_deleting_sentinels(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -143,17 +158,11 @@ class ConformanceHarnessSafetyAndReceiptTests(unittest.TestCase):
             fake_jar = tmp_path / "mcp-modern-boot35-starter-0.1.0-SNAPSHOT.jar"
             fake_jar.write_bytes(b"PK\x03\x04synthetic-jar-bytes")
 
-            # Positive control: valid tools-list receipt
+            # Positive control: complete valid tools-list receipt + exit code 0
             ok_dir = tmp_path / "ok-run"
             ok_dir.mkdir()
-            _write_scenario(
-                ok_dir,
-                "tools-list",
-                [
-                    {"id": "tools-list", "status": "SUCCESS"},
-                    {"id": "wire-schema-valid", "status": "SUCCESS"},
-                ],
-            )
+            _write_scenario(ok_dir, "tools-list", _valid_tools_list_checks())
+            rc_file = _write_exit_codes(ok_dir, {"tools-list": 0})
             res_ok = subprocess.run(
                 [
                     sys.executable,
@@ -163,6 +172,7 @@ class ConformanceHarnessSafetyAndReceiptTests(unittest.TestCase):
                     "--runner-version", "0.2.0",
                     "--run-id", "test-ok",
                     "--expected-scenarios", "tools-list",
+                    "--exit-codes-file", str(rc_file),
                 ],
                 capture_output=True,
                 text=True,
@@ -171,16 +181,14 @@ class ConformanceHarnessSafetyAndReceiptTests(unittest.TestCase):
             self.assertIn("RECEIPT_VERIFY_OK", res_ok.stdout)
             receipt = json.loads((ok_dir / "conformance-receipt.json").read_text(encoding="utf-8"))
             self.assertEqual(receipt["verdict"], "PASS")
+            self.assertEqual(receipt["scenarios"]["tools-list"]["runner_exit_code"], 0)
             self.assertEqual(len(receipt["starter_jar_sha256"]), 64)
 
             # Negative 1: all-SKIPPED receipt must fail
             skip_dir = tmp_path / "all-skipped"
             skip_dir.mkdir()
-            _write_scenario(
-                skip_dir,
-                "tools-list",
-                [{"id": "tools-list", "status": "SKIPPED"}],
-            )
+            _write_scenario(skip_dir, "tools-list", [{"id": "tools-list", "status": "SKIPPED"}])
+            rc_skip = _write_exit_codes(skip_dir, {"tools-list": 0})
             res_skip = subprocess.run(
                 [
                     sys.executable,
@@ -190,6 +198,7 @@ class ConformanceHarnessSafetyAndReceiptTests(unittest.TestCase):
                     "--runner-version", "0.2.0",
                     "--run-id", "test-skip",
                     "--expected-scenarios", "tools-list",
+                    "--exit-codes-file", str(rc_skip),
                 ],
                 capture_output=True,
                 text=True,
@@ -200,6 +209,7 @@ class ConformanceHarnessSafetyAndReceiptTests(unittest.TestCase):
             # Negative 2: missing checks.json must fail
             missing_checks_dir = tmp_path / "missing-checks"
             (missing_checks_dir / "server-tools-list-2026-12-29T00-00-00-000Z").mkdir(parents=True)
+            rc_missing = _write_exit_codes(missing_checks_dir, {"tools-list": 0})
             res_missing = subprocess.run(
                 [
                     sys.executable,
@@ -209,6 +219,7 @@ class ConformanceHarnessSafetyAndReceiptTests(unittest.TestCase):
                     "--runner-version", "0.2.0",
                     "--run-id", "test-missing",
                     "--expected-scenarios", "tools-list",
+                    "--exit-codes-file", str(rc_missing),
                 ],
                 capture_output=True,
                 text=True,
@@ -216,14 +227,15 @@ class ConformanceHarnessSafetyAndReceiptTests(unittest.TestCase):
             self.assertNotEqual(res_missing.returncode, 0)
             self.assertIn("missing raw checks.json", res_missing.stderr)
 
-            # Negative 3: missing required check ID (wire-schema-valid omitted) must fail
-            partial_dir = tmp_path / "missing-required"
+            # Negative 3: missing a single required check ID (tools-list-deterministic-order omitted) must fail
+            partial_dir = tmp_path / "missing-one-required"
             partial_dir.mkdir()
             _write_scenario(
                 partial_dir,
                 "tools-list",
-                [{"id": "tools-list", "status": "SUCCESS"}],
+                [c for c in _valid_tools_list_checks() if c["id"] != "tools-list-deterministic-order"],
             )
+            rc_partial = _write_exit_codes(partial_dir, {"tools-list": 0})
             res_partial = subprocess.run(
                 [
                     sys.executable,
@@ -233,14 +245,68 @@ class ConformanceHarnessSafetyAndReceiptTests(unittest.TestCase):
                     "--runner-version", "0.2.0",
                     "--run-id", "test-partial",
                     "--expected-scenarios", "tools-list",
+                    "--exit-codes-file", str(rc_partial),
                 ],
                 capture_output=True,
                 text=True,
             )
             self.assertNotEqual(res_partial.returncode, 0)
-            self.assertIn("missing required passing check ID(s): wire-schema-valid", res_partial.stderr)
+            self.assertIn("missing required passing check ID(s): tools-list-deterministic-order", res_partial.stderr)
 
-            # Negative 4: FAILURE check must fail
+            # Negative 4: unexpected SKIPPED check ID (not in allowlist) must fail even if all required checks pass
+            unexp_skip_dir = tmp_path / "unexpected-skip"
+            unexp_skip_dir.mkdir()
+            _write_scenario(
+                unexp_skip_dir,
+                "tools-list",
+                _valid_tools_list_checks() + [{"id": "unexpected-skipped-check", "status": "SKIPPED"}],
+            )
+            rc_unexp_skip = _write_exit_codes(unexp_skip_dir, {"tools-list": 0})
+            res_unexp_skip = subprocess.run(
+                [
+                    sys.executable,
+                    str(VERIFIER_PATH),
+                    "--run-dir", str(unexp_skip_dir),
+                    "--starter-jar", str(fake_jar),
+                    "--runner-version", "0.2.0",
+                    "--run-id", "test-unexp-skip",
+                    "--expected-scenarios", "tools-list",
+                    "--exit-codes-file", str(rc_unexp_skip),
+                ],
+                capture_output=True,
+                text=True,
+            )
+            self.assertNotEqual(res_unexp_skip.returncode, 0)
+            self.assertIn("unexpected SKIPPED check ID(s): unexpected-skipped-check", res_unexp_skip.stderr)
+
+            # Negative 5: complete valid checks.json BUT non-zero runner exit code must fail & archive verdict=FAIL
+            nonzero_rc_dir = tmp_path / "nonzero-runner-rc"
+            nonzero_rc_dir.mkdir()
+            _write_scenario(nonzero_rc_dir, "tools-list", _valid_tools_list_checks())
+            rc_nonzero = _write_exit_codes(nonzero_rc_dir, {"tools-list": 1})
+            res_nonzero = subprocess.run(
+                [
+                    sys.executable,
+                    str(VERIFIER_PATH),
+                    "--run-dir", str(nonzero_rc_dir),
+                    "--starter-jar", str(fake_jar),
+                    "--runner-version", "0.2.0",
+                    "--run-id", "test-nonzero-rc",
+                    "--expected-scenarios", "tools-list",
+                    "--exit-codes-file", str(rc_nonzero),
+                ],
+                capture_output=True,
+                text=True,
+            )
+            self.assertNotEqual(res_nonzero.returncode, 0)
+            self.assertIn("conformance runner exited non-zero: rc=1", res_nonzero.stderr)
+            failed_receipt = json.loads((nonzero_rc_dir / "conformance-receipt.json").read_text(encoding="utf-8"))
+            self.assertEqual(failed_receipt["verdict"], "FAIL")
+            self.assertEqual(failed_receipt["runner_nonzero_scenario_count"], 1)
+            self.assertEqual(failed_receipt["scenarios"]["tools-list"]["verdict"], "FAIL")
+            self.assertEqual(failed_receipt["scenarios"]["tools-list"]["runner_exit_code"], 1)
+
+            # Negative 6: FAILURE check must fail
             fail_dir = tmp_path / "failed-check"
             fail_dir.mkdir()
             _write_scenario(
@@ -248,9 +314,12 @@ class ConformanceHarnessSafetyAndReceiptTests(unittest.TestCase):
                 "tools-list",
                 [
                     {"id": "tools-list", "status": "SUCCESS"},
+                    {"id": "tools-name-format", "status": "SUCCESS"},
+                    {"id": "tools-list-deterministic-order", "status": "SUCCESS"},
                     {"id": "wire-schema-valid", "status": "FAILURE"},
                 ],
             )
+            rc_fail = _write_exit_codes(fail_dir, {"tools-list": 0})
             res_fail = subprocess.run(
                 [
                     sys.executable,
@@ -260,12 +329,52 @@ class ConformanceHarnessSafetyAndReceiptTests(unittest.TestCase):
                     "--runner-version", "0.2.0",
                     "--run-id", "test-fail",
                     "--expected-scenarios", "tools-list",
+                    "--exit-codes-file", str(rc_fail),
                 ],
                 capture_output=True,
                 text=True,
             )
             self.assertNotEqual(res_fail.returncode, 0)
             self.assertIn("1 failed check(s): wire-schema-valid", res_fail.stderr)
+
+    def test_dot020_server_stateless_missing_header_mismatch_and_unexpected_info_rejected(self) -> None:
+        import verify_conformance_results as vcr  # type: ignore
+
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            fake_jar = tmp_path / "mcp-modern-boot35-starter-0.1.0-SNAPSHOT.jar"
+            fake_jar.write_bytes(b"PK\x03\x04synthetic-jar-bytes")
+
+            # Build full server-stateless checks minus sep-2575-http-server-header-mismatch-400
+            checks = []
+            for cid, cnt in vcr.REQUIRED_CHECK_COUNTS_BY_SCENARIO["server-stateless"].items():
+                if cid == "sep-2575-http-server-header-mismatch-400":
+                    continue
+                for _ in range(cnt):
+                    checks.append({"id": cid, "status": "SUCCESS"})
+            checks.append({"id": "unexpected-info-check", "status": "INFO"})
+
+            run_dir = tmp_path / "stateless-gap"
+            run_dir.mkdir()
+            _write_scenario(run_dir, "server-stateless", checks)
+            rc_file = _write_exit_codes(run_dir, {"server-stateless": 0})
+            res = subprocess.run(
+                [
+                    sys.executable,
+                    str(VERIFIER_PATH),
+                    "--run-dir", str(run_dir),
+                    "--starter-jar", str(fake_jar),
+                    "--runner-version", "0.2.0",
+                    "--run-id", "test-stateless-gap",
+                    "--expected-scenarios", "server-stateless",
+                    "--exit-codes-file", str(rc_file),
+                ],
+                capture_output=True,
+                text=True,
+            )
+            self.assertNotEqual(res.returncode, 0)
+            self.assertIn("sep-2575-http-server-header-mismatch-400", res.stderr)
+            self.assertIn("unexpected INFO check ID(s): unexpected-info-check", res.stderr)
 
 
 if __name__ == "__main__":
