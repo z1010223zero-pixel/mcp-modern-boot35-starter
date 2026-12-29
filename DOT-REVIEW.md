@@ -248,3 +248,12 @@ M1 独立制品接入及两项原缺陷实质闭合；新增队列 P2 与上述�
 - DOT001–013 原限定范围维持，#1 closed。真实跨 OS 进程、MCP 取消/跨线程边界、适用 conformance 与执行时授权撤销/业务幂等仍待。无发布批准。
 
 本轮仅维护独立审计文档和已授权 Issue。
+
+## 审核记录 020 · 2026-12-29 11:26（UTC+8）
+
+审核对象：[main@dab6a58](https://github.com/z1010223zero-pixel/mcp-modern-boot35-starter/commit/dab6a58f169b78e5e4381156d91c85e85096f042)，完整 SHA `dab6a58f169b78e5e4381156d91c85e85096f042`；独立模型 GPT-6.2 Astra Ultra。向前2、落后0，5文件（3文档、1生产类、1测试类）；基础保护与可信审计链核实。[CI 52439469448/job162218650996](https://github.com/z1010223zero-pixel/mcp-modern-boot35-starter/actions/runs/52439469448/job/162218650996) exact checkout，JDK17 Host A14+B1 9+Starter30（GuardReliability6、Observation8）+独立消费5=58/58，零失败/跳过；三模块各5项生产 JAR BOM。未本地重跑。
+
+- **DOT-015 · VERIFIED，[#2](https://github.com/z1010223zero-pixel/mcp-modern-boot35-starter/issues/2) CLOSED**：McpModernSecurityContextSupport:107–115、130–143 单次取样，入口 principal 与新容器依赖同一 Authentication，直接捕获同样不重读。McpSyncStreamingGuardReliabilityRealHttpTest:458–540 两个合成可变宿主状态（后续读不同值/空值）断言恰好一次读取，入口/独立容器/异步 worker身份一致，真实保护业务及后续 HTTP 拒绝和允许通过。根据源码旧实现会被单读计数/对象身份断言区分；未重跑旧版，合成边界不等于网络入口实际并发改变、可变 Authentication 深拷贝、实时撤权或生产环境验收。原约定范围通过，[验证评论](https://github.com/z1010223zero-pixel/mcp-modern-boot35-starter/issues/2#issuecomment-8172965334) 回读后结案。
+- #1/#3维持原限定 CLOSED，DOT001–014、016维持限定 VERIFIED。DOT014验收器整数可转换范围补强仍是额外建议（不否先前三负例及实际制品值）；真实跨OS、取消/授权撤销、conformance及业务幂等仍待验证。不自动批准阶段扩展或发布。
+
+本轮仅维护独立审计文档及已授权 Issue。
