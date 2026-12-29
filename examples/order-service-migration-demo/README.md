@@ -1,0 +1,53 @@
+# Order Service Migration Demo (Spring Boot 3.5.16 + Spring AI 1.1.8 → Stateless MCP `2026-07-28`)
+
+This standalone module demonstrates a realistic Spring Boot `3.5.16` enterprise service migrated from legacy Spring AI `1.1.x` MCP (`spring-ai-starter-mcp-server-webmvc:1.1.8`) to stateless **MCP `2026-07-28` ("Modern")** using `mcp-modern-boot35-starter` **without upgrading to Spring Boot 4.x and without overriding any Spring Boot `3.5.16` parent BOM core versions**.
+
+## What Stays Untouched
+- `OrderService`: existing Spring AI `1.1.8` `@Tool` / `@ToolParam`, `@PreAuthorize`, and `@Transactional` JDBC logic.
+- `OrderRestController`: existing Spring WebMVC REST endpoints (`/api/orders`, `/api/orders/{orderId}`).
+- `OrderSecurityConfig`: host-owned stateless `SecurityFilterChain` protecting `/api/**` and `/mcp`.
+- Spring Boot `3.5.16` parent BOM (`tomcat-embed-core:10.1.55`, `spring-webmvc:6.2.19`, `reactor-core:3.7.19`, `jackson-databind:2.21.4`, `spring-security:6.5.11`).
+
+## Before / After Migration Diff (`pom.xml`)
+
+Remove the incompatible legacy MCP server starter (Path B2 causes `NoClassDefFoundError: JacksonMcpJsonMapper` if kept alongside `mcp-core:2.2.1`) and add `mcp-modern-boot35-starter` while keeping `spring-ai-model:1.1.8`:
+
+```xml
+<!-- REMOVE:
+<dependency>
+    <groupId>org.springframework.ai</groupId>
+    <artifactId>spring-ai-starter-mcp-server-webmvc</artifactId>
+    <version>1.1.8</version>
+</dependency>
+-->
+
+<!-- ADD: -->
+<dependency>
+    <groupId>io.github.mcpmodern</groupId>
+    <artifactId>mcp-modern-boot35-starter</artifactId>
+    <version>0.1.0-SNAPSHOT</version>
+</dependency>
+<dependency>
+    <groupId>org.springframework.ai</groupId>
+    <artifactId>spring-ai-model</artifactId>
+    <version>1.1.8</version>
+</dependency>
+```
+
+## Key Configuration (`src/main/resources/application.yml`)
+- `mcp.modern.server.spring-ai.bridge-enabled: true` — opts into bridging existing `ToolCallbackProvider` / `@Tool` beans.
+- `mcp.modern.server.state.hmac-secret` — explicit shared `>= 32`-byte HMAC secret for stateless multi-round token signing (inject from a secret manager in production).
+- `mcp.modern.server.allowed-origins` / `allowed-hosts` — explicit host/origin allowlists.
+- `mcp.modern.server.observation.enabled: true` — activates low-cardinality Micrometer `Observation` tracking whenever an `ObservationRegistry` bean is present.
+- `OrderMcpConfig` also demonstrates extending `DefaultMcpToolErrorMapper` with an allowlisted domain exception (`OrderValidationException`) and adding a native Modern streaming tool (`audit_order_summary`) guarded by `McpSyncStreamingGuard` plus a native SSE progress streaming tool (`stream_order_export`).
+
+## Reproducible Verification
+
+First install the Starter JAR locally, then run the demo's real-HTTP + official `McpClient.sync` test suite and strict BOM check:
+
+```bash
+mvn -f starter/mcp-modern-boot35-starter/pom.xml -B install
+mvn -f examples/order-service-migration-demo/pom.xml -B test
+mvn -f examples/order-service-migration-demo/pom.xml -B dependency:tree -DoutputFile=target/demo-dep-tree.txt
+python3 scripts/verify_bom_versions.py examples/order-service-migration-demo/target/demo-dep-tree.txt
+```
