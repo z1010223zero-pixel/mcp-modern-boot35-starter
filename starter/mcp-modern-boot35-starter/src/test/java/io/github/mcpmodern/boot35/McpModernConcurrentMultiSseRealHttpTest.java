@@ -17,6 +17,8 @@ import org.springframework.security.config.Customizer;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configurers.AbstractHttpConfigurer;
 import org.springframework.security.config.http.SessionCreationPolicy;
+import org.springframework.security.core.Authentication;
+import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.core.userdetails.User;
 import org.springframework.security.core.userdetails.UserDetailsService;
 import org.springframework.security.provisioning.InMemoryUserDetailsManager;
@@ -48,9 +50,13 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 /**
  * Real embedded Tomcat 10.1.55 + real concurrent JDK HttpClient SSE integration test.
- * Verifies multiple simultaneous active SSE streams with gate-latched incremental delivery,
- * concurrent SecurityContext principal isolation, zero cross-stream frame/progressToken leakage,
- * and sibling stream resilience when one client disconnects abruptly mid-stream.
+ * Verifies multiple simultaneous active SSE streams through {@link McpSyncStreamingGuard} with:
+ * <ul>
+ *   <li>Per-stream independent gate release (one stream finishes to natural EOF while siblings remain live).</li>
+ *   <li>Async worker {@link SecurityContextHolder} propagation &amp; strict principal/{@code progressToken} isolation.</li>
+ *   <li>Full read-to-EOF event cardinality checks (exact 3 frames: step-1, step-2, final result; zero duplicates/leakage).</li>
+ *   <li>Confirmed dual step-1 barrier before sibling mid-stream disconnect + real guard active-slot reclamation.</li>
+ * </ul>
  */
 @SpringBootTest(
     classes = McpModernConcurrentMultiSseRealHttpTest.MultiSseHostApp.class,
@@ -62,7 +68,7 @@ import static org.assertj.core.api.Assertions.assertThat;
         "mcp.modern.server.state.hmac-secret=0123456789abcdef0123456789abcdef",
         "mcp.modern.server.streaming.max-concurrency=4",
         "mcp.modern.server.streaming.max-queue-capacity=0",
-        "mcp.modern.server.streaming.default-timeout=5s"
+        "mcp.modern.server.streaming.default-timeout=8s"
     }
 )
 class McpModernConcurrentMultiSseRealHttpTest {
@@ -79,173 +85,222 @@ class McpModernConcurrentMultiSseRealHttpTest {
     @Autowired
     private MultiSseGateController gateController;
 
+    @Autowired
+    private McpSyncStreamingGuard streamingGuard;
+
     @Test
-    void threeConcurrentSseStreamsDeliverIncrementalFramesSimultaneouslyWithStrictPrincipalAndTokenIsolation()
+    void threeConcurrentSseStreamsDeliverIncrementalFramesIndependentlyWithGuardAndAsyncSecurityIsolation()
             throws Exception {
         String batch = "batch-iso";
         gateController.resetBatch(batch);
 
-        List<StreamSpec> specs = List.of(
-            new StreamSpec("alice", "pw-alice", 101, "s-alice", "tok-alice"),
-            new StreamSpec("bob", "pw-bob", 102, "s-bob", "tok-bob"),
-            new StreamSpec("carol", "pw-carol", 103, "s-carol", "tok-carol")
-        );
+        StreamSpec alice = new StreamSpec("alice", "pw-alice", 101, "s-alice", "tok-alice");
+        StreamSpec bob = new StreamSpec("bob", "pw-bob", 102, "s-bob", "tok-bob");
+        StreamSpec carol = new StreamSpec("carol", "pw-carol", 103, "s-carol", "tok-carol");
+        List<StreamSpec> specs = List.of(alice, bob, carol);
 
         CountDownLatch allStep1Received = new CountDownLatch(specs.size());
         ExecutorService clientPool = Executors.newFixedThreadPool(specs.size());
         try {
-            List<Future<StreamTranscript>> futures = new ArrayList<>();
-            for (StreamSpec spec : specs) {
-                futures.add(clientPool.submit(() -> runFullSseStream(batch, spec, allStep1Received)));
-            }
+            Future<StreamTranscript> aliceFuture = clientPool.submit(
+                () -> runFullSseStreamToEof(batch, alice, allStep1Received));
+            Future<StreamTranscript> bobFuture = clientPool.submit(
+                () -> runFullSseStreamToEof(batch, bob, allStep1Received));
+            Future<StreamTranscript> carolFuture = clientPool.submit(
+                () -> runFullSseStreamToEof(batch, carol, allStep1Received));
 
-            // All 3 streams MUST deliver step-1 in real time while the server gate is still closed.
+            // All 3 streams MUST deliver step-1 while every per-stream gate is still closed.
             assertThat(allStep1Received.await(5, TimeUnit.SECONDS))
-                .as("All 3 concurrent SSE streams should deliver step-1 before step-2 gate opens")
+                .as("All 3 concurrent SSE streams should deliver step-1 before any gate opens")
                 .isTrue();
-            assertThat(gateController.maxObservedConcurrency(batch))
-                .as("All 3 SSE streams must be concurrently active on embedded Tomcat")
+            assertThat(gateController.maxObservedConcurrency(batch)).isEqualTo(3);
+            assertThat(streamingGuard.getActiveCount())
+                .as("All 3 guarded worker threads must be active concurrently in McpSyncStreamingGuard")
                 .isEqualTo(3);
 
-            // Release all 3 gated streams to emit step-2 and final JSON-RPC results.
-            gateController.releaseBatch(batch);
+            // Release ONLY bob first; bob must complete cleanly to natural EOF while alice and carol remain active.
+            gateController.releaseStream(batch, bob.streamId);
+            StreamTranscript bobTranscript = bobFuture.get(6, TimeUnit.SECONDS);
+            assertFullStreamTranscript(bobTranscript, bob, specs);
 
-            for (int i = 0; i < specs.size(); i++) {
-                StreamSpec spec = specs.get(i);
-                StreamTranscript transcript = futures.get(i).get(5, TimeUnit.SECONDS);
+            assertThat(aliceFuture.isDone())
+                .as("alice stream must remain open while only bob's gate was released")
+                .isFalse();
+            assertThat(carolFuture.isDone())
+                .as("carol stream must remain open while only bob's gate was released")
+                .isFalse();
+            assertThat(awaitGuardActiveCount(2, 2_000L))
+                .as("McpSyncStreamingGuard must reclaim bob's worker slot immediately while alice & carol run")
+                .isTrue();
 
-                assertThat(transcript.statusCode).isEqualTo(200);
-                assertThat(transcript.contentType).contains("text/event-stream");
-                assertThat(transcript.step1Message).isEqualTo("step-1:" + spec.streamId + ":" + spec.user);
-                assertThat(transcript.step1Token).isEqualTo(spec.progressToken);
-                assertThat(transcript.step2Message).isEqualTo("step-2:" + spec.streamId + ":" + spec.user);
-                assertThat(transcript.step2Token).isEqualTo(spec.progressToken);
+            // Release alice and carol; both must complete cleanly to natural EOF with zero cross-stream leakage.
+            gateController.releaseStream(batch, alice.streamId);
+            gateController.releaseStream(batch, carol.streamId);
 
-                JsonNode finalMsg = transcript.finalEnvelope;
-                assertThat(finalMsg).isNotNull();
-                assertThat(finalMsg.path("jsonrpc").asText()).isEqualTo("2.0");
-                assertThat(finalMsg.path("id").isIntegralNumber()).isTrue();
-                assertThat(finalMsg.path("id").canConvertToInt()).isTrue();
-                assertThat(finalMsg.path("id").intValue()).isEqualTo(spec.jsonRpcId);
-                assertThat(finalMsg.has("error")).isFalse();
-                assertThat(finalMsg.path("result").path("isError").isBoolean()).isTrue();
-                assertThat(finalMsg.path("result").path("isError").booleanValue()).isFalse();
-                assertThat(finalMsg.path("result").path("content").get(0).path("text").asText())
-                    .isEqualTo("done:" + spec.streamId + ":" + spec.user);
-
-                // Strict zero cross-stream leakage check across raw SSE payloads.
-                String joinedRaw = String.join("\n", transcript.rawPayloads);
-                for (StreamSpec other : specs) {
-                    if (!other.user.equals(spec.user)) {
-                        assertThat(joinedRaw)
-                            .as("Stream %s must never leak sibling %s data", spec.streamId, other.streamId)
-                            .doesNotContain(other.streamId)
-                            .doesNotContain(other.progressToken)
-                            .doesNotContain(other.user);
-                    }
-                }
-            }
+            assertFullStreamTranscript(aliceFuture.get(6, TimeUnit.SECONDS), alice, specs);
+            assertFullStreamTranscript(carolFuture.get(6, TimeUnit.SECONDS), carol, specs);
         } finally {
-            gateController.releaseBatch(batch);
+            gateController.releaseAll(batch);
             clientPool.shutdownNow();
         }
 
-        // Verify all guarded worker slots were cleanly reclaimed.
+        assertThat(awaitGuardActiveCount(0, 3_000L))
+            .as("All McpSyncStreamingGuard worker slots must be reclaimed after all SSE streams reach EOF")
+            .isTrue();
         assertThat(gateController.activeCount(batch)).isZero();
     }
 
     @Test
-    void midStreamClientDisconnectOnOneStreamDoesNotDisruptSiblingConcurrentSseStreams() throws Exception {
+    void midStreamClientDisconnectAfterBothStreamsStartDoesNotDisruptSiblingAndReclaimsGuardSlots()
+            throws Exception {
         String batch = "batch-disc";
         gateController.resetBatch(batch);
 
-        StreamSpec disconnectingSpec = new StreamSpec("alice", "pw-alice", 201, "s-drop", "tok-drop");
-        StreamSpec survivorSpec = new StreamSpec("bob", "pw-bob", 202, "s-keep", "tok-keep");
+        StreamSpec dropper = new StreamSpec("alice", "pw-alice", 201, "s-drop", "tok-drop");
+        StreamSpec survivor = new StreamSpec("bob", "pw-bob", 202, "s-keep", "tok-keep");
 
-        CountDownLatch bothStep1Received = new CountDownLatch(2);
+        CountDownLatch bothStep1Confirmed = new CountDownLatch(2);
         CountDownLatch dropClosed = new CountDownLatch(1);
         ExecutorService clientPool = Executors.newFixedThreadPool(2);
         try {
             Future<Void> dropFuture = clientPool.submit(() -> {
-                HttpResponse<InputStream> resp = sendSseRequest(batch, disconnectingSpec);
+                HttpResponse<InputStream> resp = sendSseRequest(batch, dropper);
                 assertThat(resp.statusCode()).isEqualTo(200);
                 try (InputStream body = resp.body();
                      BufferedReader reader = new BufferedReader(new InputStreamReader(body, StandardCharsets.UTF_8))) {
                     JsonNode first = readNextSseJson(reader, 4_000L);
                     assertThat(first.path("method").asText()).isEqualTo("notifications/progress");
-                    assertThat(first.path("params").path("progressToken").asText()).isEqualTo(disconnectingSpec.progressToken);
+                    assertThat(first.path("params").path("progressToken").asText()).isEqualTo(dropper.progressToken);
                     assertThat(first.path("params").path("message").asText()).isEqualTo("step-1:s-drop:alice");
-                    bothStep1Received.countDown();
+                    bothStep1Confirmed.countDown();
+                    // Wait until bob's sibling reader has ALSO confirmed step-1 before aborting alice's stream.
+                    assertThat(bothStep1Confirmed.await(5, TimeUnit.SECONDS))
+                        .as("Both alice and bob must confirm step-1 before alice disconnects")
+                        .isTrue();
                 } finally {
-                    // Closing InputStream abruptly aborts alice's SSE stream mid-flight.
                     dropClosed.countDown();
                 }
                 return null;
             });
 
             Future<StreamTranscript> survivorFuture = clientPool.submit(
-                () -> runFullSseStream(batch, survivorSpec, bothStep1Received));
+                () -> runFullSseStreamToEof(batch, survivor, bothStep1Confirmed));
 
-            assertThat(bothStep1Received.await(5, TimeUnit.SECONDS)).isTrue();
+            assertThat(bothStep1Confirmed.await(5, TimeUnit.SECONDS)).isTrue();
             assertThat(dropClosed.await(5, TimeUnit.SECONDS)).isTrue();
             dropFuture.get(5, TimeUnit.SECONDS);
 
-            // Release gate after alice disconnected; bob's sibling stream MUST still complete cleanly.
-            gateController.releaseBatch(batch);
+            assertThat(survivorFuture.isDone())
+                .as("bob's sibling stream must still be alive right after alice disconnects")
+                .isFalse();
 
-            StreamTranscript survivor = survivorFuture.get(5, TimeUnit.SECONDS);
-            assertThat(survivor.statusCode).isEqualTo(200);
-            assertThat(survivor.contentType).contains("text/event-stream");
-            assertThat(survivor.step1Message).isEqualTo("step-1:s-keep:bob");
-            assertThat(survivor.step2Message).isEqualTo("step-2:s-keep:bob");
-            assertThat(survivor.finalEnvelope.path("id").intValue()).isEqualTo(202);
-            assertThat(survivor.finalEnvelope.path("result").path("isError").booleanValue()).isFalse();
-            assertThat(survivor.finalEnvelope.path("result").path("content").get(0).path("text").asText())
-                .isEqualTo("done:s-keep:bob");
+            // Release bob's gate after alice disconnected; bob MUST finish cleanly to natural EOF.
+            gateController.releaseStream(batch, survivor.streamId);
+            StreamTranscript survivorTranscript = survivorFuture.get(6, TimeUnit.SECONDS);
+            assertFullStreamTranscript(survivorTranscript, survivor, List.of(dropper, survivor));
 
-            String survivorRaw = String.join("\n", survivor.rawPayloads);
-            assertThat(survivorRaw)
-                .doesNotContain("s-drop")
-                .doesNotContain("tok-drop")
-                .doesNotContain("alice");
+            // Release dropper's gate so its cooperative worker finishes and returns its guard slot.
+            gateController.releaseStream(batch, dropper.streamId);
         } finally {
-            gateController.releaseBatch(batch);
+            gateController.releaseAll(batch);
             clientPool.shutdownNow();
+        }
+
+        assertThat(awaitGuardActiveCount(0, 3_000L))
+            .as("All McpSyncStreamingGuard worker slots must be reclaimed after sibling disconnect and completion")
+            .isTrue();
+        assertThat(gateController.activeCount(batch)).isZero();
+    }
+
+    private boolean awaitGuardActiveCount(int expected, long timeoutMs) throws InterruptedException {
+        long deadlineNs = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(timeoutMs);
+        while (System.nanoTime() < deadlineNs) {
+            if (streamingGuard.getActiveCount() == expected) {
+                return true;
+            }
+            Thread.sleep(20L);
+        }
+        return streamingGuard.getActiveCount() == expected;
+    }
+
+    private static void assertFullStreamTranscript(
+            StreamTranscript transcript, StreamSpec spec, List<StreamSpec> allSpecs) {
+        assertThat(transcript.statusCode).isEqualTo(200);
+        assertThat(transcript.contentType).contains("text/event-stream");
+        assertThat(transcript.allEvents)
+            .as("Stream %s must emit exact 3 SSE JSON events (step-1, step-2, final result) before natural EOF",
+                spec.streamId)
+            .hasSize(3);
+
+        JsonNode msg1 = transcript.allEvents.get(0);
+        assertThat(msg1.path("method").asText()).isEqualTo("notifications/progress");
+        assertThat(msg1.path("params").path("progressToken").asText()).isEqualTo(spec.progressToken);
+        assertThat(msg1.path("params").path("message").asText())
+            .isEqualTo("step-1:" + spec.streamId + ":" + spec.user);
+
+        JsonNode msg2 = transcript.allEvents.get(1);
+        assertThat(msg2.path("method").asText()).isEqualTo("notifications/progress");
+        assertThat(msg2.path("params").path("progressToken").asText()).isEqualTo(spec.progressToken);
+        assertThat(msg2.path("params").path("message").asText())
+            .isEqualTo("step-2:" + spec.streamId + ":" + spec.user);
+
+        JsonNode finalMsg = transcript.allEvents.get(2);
+        assertThat(finalMsg.path("jsonrpc").asText()).isEqualTo("2.0");
+        assertThat(finalMsg.path("id").isIntegralNumber()).isTrue();
+        assertThat(finalMsg.path("id").canConvertToInt()).isTrue();
+        assertThat(finalMsg.path("id").intValue()).isEqualTo(spec.jsonRpcId);
+        assertThat(finalMsg.has("error")).isFalse();
+        assertThat(finalMsg.path("result").path("isError").isBoolean()).isTrue();
+        assertThat(finalMsg.path("result").path("isError").booleanValue()).isFalse();
+        assertThat(finalMsg.path("result").path("content").get(0).path("text").asText())
+            .isEqualTo("done:" + spec.streamId + ":" + spec.user);
+
+        String joinedRaw = String.join("\n", transcript.rawPayloads);
+        for (StreamSpec other : allSpecs) {
+            if (!other.user.equals(spec.user)) {
+                assertThat(joinedRaw)
+                    .as("Stream %s must never leak sibling %s data", spec.streamId, other.streamId)
+                    .doesNotContain(other.streamId)
+                    .doesNotContain(other.progressToken)
+                    .doesNotContain(other.user);
+            }
         }
     }
 
-    private StreamTranscript runFullSseStream(
+    private StreamTranscript runFullSseStreamToEof(
             String batch, StreamSpec spec, CountDownLatch step1Delivered) throws Exception {
         HttpResponse<InputStream> resp = sendSseRequest(batch, spec);
         String contentType = resp.headers().firstValue("Content-Type").orElse("");
+        List<JsonNode> allEvents = new ArrayList<>();
         List<String> rawPayloads = new ArrayList<>();
-        String step1Msg = null;
-        String step1Tok = null;
-        String step2Msg = null;
-        String step2Tok = null;
-        JsonNode finalEnvelope = null;
 
         try (BufferedReader reader = new BufferedReader(
                 new InputStreamReader(resp.body(), StandardCharsets.UTF_8))) {
             JsonNode msg1 = readNextSseJson(reader, 4_000L);
+            if (msg1 == null) {
+                throw new IllegalStateException("SSE stream " + spec.streamId + " closed before step-1");
+            }
+            allEvents.add(msg1);
             rawPayloads.add(msg1.toString());
-            assertThat(msg1.path("method").asText()).isEqualTo("notifications/progress");
-            step1Tok = msg1.path("params").path("progressToken").asText();
-            step1Msg = msg1.path("params").path("message").asText();
             step1Delivered.countDown();
 
-            JsonNode msg2 = readNextSseJson(reader, 4_000L);
-            rawPayloads.add(msg2.toString());
-            assertThat(msg2.path("method").asText()).isEqualTo("notifications/progress");
-            step2Tok = msg2.path("params").path("progressToken").asText();
-            step2Msg = msg2.path("params").path("message").asText();
-
-            finalEnvelope = readNextSseJson(reader, 4_000L);
-            rawPayloads.add(finalEnvelope.toString());
+            long eofDeadlineNs = System.nanoTime() + TimeUnit.SECONDS.toNanos(6);
+            while (true) {
+                long remainingMs = TimeUnit.NANOSECONDS.toMillis(eofDeadlineNs - System.nanoTime());
+                if (remainingMs <= 0) {
+                    throw new TimeoutException(
+                        "SSE stream " + spec.streamId + " did not reach natural EOF within 6s");
+                }
+                JsonNode next = readNextSseJson(reader, remainingMs);
+                if (next == null) {
+                    break; // Natural EOF confirmed.
+                }
+                allEvents.add(next);
+                rawPayloads.add(next.toString());
+            }
         }
 
-        return new StreamTranscript(
-            resp.statusCode(), contentType, step1Msg, step1Tok, step2Msg, step2Tok, finalEnvelope, rawPayloads);
+        return new StreamTranscript(resp.statusCode(), contentType, allEvents, rawPayloads);
     }
 
     private HttpResponse<InputStream> sendSseRequest(String batch, StreamSpec spec) throws Exception {
@@ -270,7 +325,7 @@ class McpModernConcurrentMultiSseRealHttpTest {
             .encodeToString((spec.user + ":" + spec.password).getBytes(StandardCharsets.UTF_8));
         HttpRequest req = HttpRequest.newBuilder()
             .uri(URI.create("http://127.0.0.1:" + port + "/mcp"))
-            .timeout(Duration.ofSeconds(10))
+            .timeout(Duration.ofSeconds(12))
             .header("Authorization", "Basic " + basic)
             .header("Origin", "https://trusted.example")
             .header("Content-Type", "application/json")
@@ -298,13 +353,9 @@ class McpModernConcurrentMultiSseRealHttpTest {
                 }
                 return null;
             });
-            JsonNode node = f.get(timeoutMs, TimeUnit.MILLISECONDS);
-            if (node == null) {
-                throw new IllegalStateException("SSE stream closed before expected JSON frame");
-            }
-            return node;
+            return f.get(timeoutMs, TimeUnit.MILLISECONDS);
         } catch (TimeoutException e) {
-            throw new TimeoutException("Timed out waiting for next SSE data frame after " + timeoutMs + "ms");
+            throw new TimeoutException("Timed out waiting for next SSE data frame/EOF after " + timeoutMs + "ms");
         } finally {
             single.shutdownNow();
         }
@@ -315,11 +366,7 @@ class McpModernConcurrentMultiSseRealHttpTest {
     private record StreamTranscript(
         int statusCode,
         String contentType,
-        String step1Message,
-        String step1Token,
-        String step2Message,
-        String step2Token,
-        JsonNode finalEnvelope,
+        List<JsonNode> allEvents,
         List<String> rawPayloads
     ) {}
 
@@ -356,6 +403,7 @@ class McpModernConcurrentMultiSseRealHttpTest {
         @Bean
         McpSyncTool concurrentStreamTool(
                 McpJsonMapper jsonMapper,
+                McpSyncStreamingGuard guard,
                 MultiSseGateController gates) {
             return McpSyncTool.of(
                 McpSchema.Tool.builder("concurrent_stream", jsonMapper, """
@@ -367,35 +415,46 @@ class McpModernConcurrentMultiSseRealHttpTest {
                       },
                       "required": ["batch", "streamId"]
                     }
-                    """).description("Gated concurrent SSE streaming tool").build(),
+                    """).description("Gated concurrent SSE streaming tool guarded by McpSyncStreamingGuard").build(),
                 (ctx, req) -> {
                     String batch = String.valueOf(req.arguments().get("batch"));
                     String streamId = String.valueOf(req.arguments().get("streamId"));
-                    String principal = String.valueOf(ctx.transportContext().get("principal"));
                     return McpSyncResponse.streaming(notifier -> {
-                        gates.enter(batch);
                         try {
-                            notifier.progress(1.0, 2.0, "step-1:" + streamId + ":" + principal);
-                            boolean released = gates.awaitRelease(batch, 4_000L);
-                            if (!released) {
-                                return McpSchema.CallToolResult.builder()
-                                    .addContent(McpSchema.TextContent.builder("gate-timeout:" + streamId).build())
-                                    .isError(true)
-                                    .build();
-                            }
-                            notifier.progress(2.0, 2.0, "step-2:" + streamId + ":" + principal);
+                            return McpModernSecurityContextSupport.runWithTransportSecurityContext(
+                                ctx.transportContext(),
+                                () -> guard.runBounded(Duration.ofSeconds(8), () -> {
+                                    Authentication auth = SecurityContextHolder.getContext().getAuthentication();
+                                    String workerPrincipal = (auth != null && auth.isAuthenticated())
+                                        ? auth.getName() : "MISSING";
+                                    gates.enter(batch);
+                                    try {
+                                        notifier.progress(1.0, 2.0, "step-1:" + streamId + ":" + workerPrincipal);
+                                        boolean released = gates.awaitStreamRelease(batch, streamId, 6_000L);
+                                        if (!released) {
+                                            return McpSchema.CallToolResult.builder()
+                                                .addContent(McpSchema.TextContent.builder("gate-timeout:" + streamId).build())
+                                                .isError(true)
+                                                .build();
+                                        }
+                                        Authentication authAfter = SecurityContextHolder.getContext().getAuthentication();
+                                        String workerPrincipalAfter = (authAfter != null && authAfter.isAuthenticated())
+                                            ? authAfter.getName() : "MISSING";
+                                        notifier.progress(2.0, 2.0, "step-2:" + streamId + ":" + workerPrincipalAfter);
+                                        return McpSchema.CallToolResult.builder()
+                                            .addContent(McpSchema.TextContent.builder(
+                                                "done:" + streamId + ":" + workerPrincipalAfter).build())
+                                            .isError(false)
+                                            .build();
+                                    } finally {
+                                        gates.leave(batch);
+                                    }
+                                }));
+                        } catch (Exception e) {
                             return McpSchema.CallToolResult.builder()
-                                .addContent(McpSchema.TextContent.builder("done:" + streamId + ":" + principal).build())
-                                .isError(false)
-                                .build();
-                        } catch (InterruptedException e) {
-                            Thread.currentThread().interrupt();
-                            return McpSchema.CallToolResult.builder()
-                                .addContent(McpSchema.TextContent.builder("interrupted:" + streamId).build())
+                                .addContent(McpSchema.TextContent.builder("unexpected-error:" + streamId).build())
                                 .isError(true)
                                 .build();
-                        } finally {
-                            gates.leave(batch);
                         }
                     });
                 }
@@ -404,12 +463,12 @@ class McpModernConcurrentMultiSseRealHttpTest {
     }
 
     static final class MultiSseGateController {
-        private final Map<String, CountDownLatch> gates = new ConcurrentHashMap<>();
+        private final Map<String, Map<String, CountDownLatch>> streamGates = new ConcurrentHashMap<>();
         private final Map<String, AtomicInteger> active = new ConcurrentHashMap<>();
         private final Map<String, AtomicInteger> maxConcurrency = new ConcurrentHashMap<>();
 
         void resetBatch(String batch) {
-            gates.put(batch, new CountDownLatch(1));
+            streamGates.put(batch, new ConcurrentHashMap<>());
             active.put(batch, new AtomicInteger(0));
             maxConcurrency.put(batch, new AtomicInteger(0));
         }
@@ -427,15 +486,24 @@ class McpModernConcurrentMultiSseRealHttpTest {
             }
         }
 
-        boolean awaitRelease(String batch, long timeoutMs) throws InterruptedException {
-            CountDownLatch latch = gates.computeIfAbsent(batch, k -> new CountDownLatch(1));
+        boolean awaitStreamRelease(String batch, String streamId, long timeoutMs) throws InterruptedException {
+            CountDownLatch latch = streamGates
+                .computeIfAbsent(batch, k -> new ConcurrentHashMap<>())
+                .computeIfAbsent(streamId, k -> new CountDownLatch(1));
             return latch.await(timeoutMs, TimeUnit.MILLISECONDS);
         }
 
-        void releaseBatch(String batch) {
-            CountDownLatch latch = gates.get(batch);
-            if (latch != null) {
-                latch.countDown();
+        void releaseStream(String batch, String streamId) {
+            streamGates
+                .computeIfAbsent(batch, k -> new ConcurrentHashMap<>())
+                .computeIfAbsent(streamId, k -> new CountDownLatch(1))
+                .countDown();
+        }
+
+        void releaseAll(String batch) {
+            Map<String, CountDownLatch> map = streamGates.get(batch);
+            if (map != null) {
+                map.values().forEach(CountDownLatch::countDown);
             }
         }
 
