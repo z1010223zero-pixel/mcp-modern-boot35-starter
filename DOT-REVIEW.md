@@ -316,3 +316,13 @@ M1 独立制品接入及两项原缺陷实质闭合；新增队列 P2 与上述�
 - DOT001–020原限定范围VERIFIED；#1–3保持CLOSED。真实多SSE流、额外MRTR/完整适用范围37评分/13未评分、跨OS/实际取消及正式发布清单仍待。现有核心11场景不能代表全量符合性或生产部署通过；不批准发布。
 
 本轮仅维护独立审计文档。
+
+## 审核记录 028 · 2026-12-30 00:26（UTC+8）
+
+审核对象：[main@c456c1d](https://github.com/z1010223zero-pixel/mcp-modern-boot35-starter/commit/c456c1d7959550b435a470d379c4757387cae339)，完整 SHA `c456c1d7959550b435a470d379c4757387cae339`；独立模型 GPT-6.2 Astra Ultra。相对上轮向前1、落后0，新测试与两文档共3文件，无Starter生产代码变化；基础保护与审计链一致。[精确CI 52555669736/job162609330064](https://github.com/z1010223zero-pixel/mcp-modern-boot35-starter/actions/runs/52555669736/job/162609330064) JDK17，14+9+36+5+5=69/69，零失败/跳过，新增测试2/2（0.711s），四模块各5项BOM、fixture BOM、harness 4/4；官方runner 0.2.0/Modern 命名11/11，46成功、5跳过、1 INFO（JSON）、零失败/警告，VERIFY_RC=0。JAR SHA256日志前缀80a29deb2fc05dba；[artifact18158432796](https://github.com/z1010223zero-pixel/mcp-modern-boot35-starter/actions/runs/52555669736/artifacts/18158432796) 14217B sha256:392a5ff64785708e99aec7fc3e0c6924de3926bb3ab14872007979f191d40f52（元数据/日志，未解包）。独立源码和原CI核查，未新执行。
+
+- **真实并发SSE · VERIFIED（有限合成HTTP场景）**：McpModernConcurrentMultiSseRealHttpTest:82–155 三个不同身份/请求ID/progressToken的独立响应读者，公共闸门开启前客户端均观察到首个进度、fixture最大同时活跃3；随后各自两进度与匹配终态、已读取帧无兄弟标记；217–284明确真实HTTP响应输入流，371–399真实流式回调。该实际SSE测试补足官方通用并发POST场景允许JSON的区别，后者本轮仍为JSON，不扩大官方符合性范围。
+- **DOT-021 · P2 · OPEN（新增断连及完整流验收边界，不是已观察生产故障）**：158–215 dropper读到自身首帧即关闭，189–194仅在事后等待双方首帧与关闭，不能证明关闭时另一流已启动。先让双方首帧被各自读者确认，再只关闭dropper，保持survivor可完成；正常场景217–248仅读取3帧即主动关body，无法证实尾部没有重复终态/其他帧，有限时间读至正常终止并核对完整有效事件或收窄文档主张。公共闸门不证明一个先完成时另一仍挂起；如需要该证明，可用独立闸门先完成B、确认A未终态再释放A。153–154与375–398只测fixture自身活跃计数，不等于Starter实际guard槽清理；374在回调外读取transport principal，不是异步SecurityContextHolder证明。README/ROADMAP的相应描述应按现有证据收窄或补针对性测试；实际取消/释放及跨线程身份仍按独立旧门槛区分，不重开原Issue。CI确实通过；没有观察到串帧、实际服务端取消失败或新生产回归。
+- DOT001–020仍限定VERIFIED，#1–3 CLOSED。外部MRTR、完整适用37/13范围、跨OS、正式发布验收仍待；不批准发布。
+
+本轮仅更新独立审计文档，不新增Issue或修改生产代码。
