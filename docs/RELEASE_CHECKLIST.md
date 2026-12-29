@@ -10,8 +10,8 @@
 
 - [x] M0 PoC findings (`DOT-001`..`DOT-007`, Issue `#1`) independently `VERIFIED` / `CLOSED` by Dot.
 - [x] M1 Starter findings (`DOT-008`..`DOT-016`, Issues `#2` & `#3`) independently `VERIFIED` / `CLOSED` by Dot.
-- [x] M2 internal protocol suite & post-migration demo findings (`DOT-017`, `DOT-018`) independently `VERIFIED` by Dot (latest audit `origin/dot-audit@5be3c47e0c60e946a729f68ee55269458aeee4d7`).
-- [ ] **`DOT-019` (P1)** & **`DOT-020` (P2)** independently `VERIFIED` by Dot on `origin/dot-audit` (currently `READY_FOR_REVIEW` on `main@47402198a1ed57f8971633f3e10dcf7215e771d9`, CI run `52496815196` `success`).
+- [x] M2 internal protocol suite, post-migration demo, & conformance output safety findings (`DOT-017`, `DOT-018`, `DOT-019`) independently `VERIFIED` by Dot (latest audit `origin/dot-audit@53cd0cfa3cfa421daf8dde2e06950391a8d53ae0`).
+- [ ] **`DOT-020` (P2)** independently `VERIFIED` by Dot on `origin/dot-audit` (follow-up fix for full 46-check ID/count contract, explicit `SKIPPED`/`INFO` allowlists, and per-scenario runner exit-code binding committed as `21861c97848f33f5fa85c8a3dce8f70fbf9ba62a`, `READY_FOR_REVIEW`).
 - [ ] Zero `OPEN` or `REOPENED` items in `docs/REVIEW_TRACKER.md` and zero open GitHub Issues on the exact release-candidate commit SHA.
 
 ---
