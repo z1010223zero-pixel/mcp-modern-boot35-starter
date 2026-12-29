@@ -1,4 +1,5 @@
 server:
+  address: 127.0.0.1
   shutdown: graceful
 
 spring:
@@ -15,6 +16,12 @@ spring:
     init:
       mode: always
 
+demo:
+  security:
+    # Synthetic local-demo accounts are allowed only when server.address is loopback (127.0.0.1 / ::1).
+    # Binding to a non-loopback interface with demo accounts or ephemeral state keys enabled fails fast.
+    allow-in-memory-users: true
+
 mcp:
   modern:
     server:
@@ -29,8 +36,10 @@ mcp:
         - localhost:*
         - 127.0.0.1:*
       state:
-        # Demo-only secret (>32 bytes); inject via secret manager / env var in production
-        hmac-secret: demo-order-service-shared-hmac-secret-at-least-32-bytes
+        # Local single-node demo uses an ephemeral key by default; inject MCP_MODERN_HMAC_SECRET
+        # (>= 32 bytes) and set allow-ephemeral-key=false for multi-node or external deployments.
+        hmac-secret: ${MCP_MODERN_HMAC_SECRET:}
+        allow-ephemeral-key: ${MCP_MODERN_ALLOW_EPHEMERAL_KEY:true}
         ttl: 10m
       spring-ai:
         bridge-enabled: true

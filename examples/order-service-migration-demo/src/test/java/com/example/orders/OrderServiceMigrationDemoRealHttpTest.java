@@ -1,9 +1,12 @@
 package com.example.orders;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatCode;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import io.github.mcpmodern.boot35.McpModernServerProperties;
 import io.micrometer.observation.Observation;
 import io.micrometer.observation.ObservationHandler;
 import io.micrometer.observation.ObservationRegistry;
@@ -13,6 +16,7 @@ import io.modelcontextprotocol.modern.client.McpClient;
 import io.modelcontextprotocol.modern.client.McpSyncClient;
 import io.modelcontextprotocol.modern.client.transport.HttpClientMcpTransport;
 import io.modelcontextprotocol.modern.client.transport.McpHttpRequestCustomizer;
+import java.net.InetAddress;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
@@ -25,11 +29,17 @@ import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.stream.Collectors;
+import org.apache.catalina.connector.Connector;
+import org.apache.coyote.AbstractProtocol;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.autoconfigure.web.ServerProperties;
+import org.springframework.boot.builder.SpringApplicationBuilder;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.server.LocalServerPort;
+import org.springframework.boot.web.embedded.tomcat.TomcatWebServer;
+import org.springframework.boot.web.servlet.context.ServletWebServerApplicationContext;
 import org.springframework.jdbc.core.JdbcTemplate;
 
 /**
@@ -61,9 +71,74 @@ class OrderServiceMigrationDemoRealHttpTest {
     @Autowired
     private McpJsonMapper mcpJsonMapper;
 
+    @Autowired
+    private ServerProperties serverProperties;
+
+    @Autowired
+    private McpModernServerProperties mcpProperties;
+
+    @Autowired
+    private ServletWebServerApplicationContext webServerContext;
+
     @BeforeEach
     void resetDemoOrders() {
         jdbcTemplate.update("DELETE FROM orders WHERE order_id NOT IN ('ORD-1001', 'ORD-1002')");
+    }
+
+    @Test
+    void safeLoopbackDefaultsAndNonLoopbackStartupGuardEnforced() throws Exception {
+        // 1. Verify active configuration and live Tomcat listener are bound strictly to loopback
+        InetAddress configuredAddress = serverProperties.getAddress();
+        assertThat(configuredAddress).as("server.address must be explicitly configured").isNotNull();
+        assertThat(configuredAddress.isLoopbackAddress())
+            .as("server.address must be loopback, got %s", configuredAddress)
+            .isTrue();
+
+        TomcatWebServer tomcat = (TomcatWebServer) webServerContext.getWebServer();
+        Connector connector = tomcat.getTomcat().getConnector();
+        assertThat(connector.getProtocolHandler()).isInstanceOf(AbstractProtocol.class);
+        InetAddress liveBindAddress = ((AbstractProtocol<?>) connector.getProtocolHandler()).getAddress();
+        assertThat(liveBindAddress)
+            .as("Live Tomcat connector must bind to loopback, not wildcard")
+            .isNotNull();
+        assertThat(liveBindAddress.isLoopbackAddress()).isTrue();
+
+        // 2. Verify no static HMAC secret is baked into default demo config
+        assertThat(mcpProperties.getState().getHmacSecret()).isBlank();
+        assertThat(mcpProperties.getState().isAllowEphemeralKey()).isTrue();
+
+        // 3. Real Spring Boot startup negative control: wildcard 0.0.0.0 with demo accounts fails fast
+        assertThatThrownBy(() -> new SpringApplicationBuilder(OrderMigrationDemoApplication.class)
+            .run(
+                "--server.port=0",
+                "--server.address=0.0.0.0",
+                "--demo.security.allow-in-memory-users=true")
+            .close())
+            .hasRootCauseInstanceOf(IllegalStateException.class)
+            .hasStackTraceContaining("in-memory demo accounts on a non-loopback address");
+
+        // 4. Real Spring Boot startup negative control: wildcard 0.0.0.0 with ephemeral HMAC key fails fast
+        assertThatThrownBy(() -> new SpringApplicationBuilder(OrderMigrationDemoApplication.class)
+            .run(
+                "--server.port=0",
+                "--server.address=0.0.0.0",
+                "--demo.security.allow-in-memory-users=false",
+                "--mcp.modern.server.state.allow-ephemeral-key=true")
+            .close())
+            .hasRootCauseInstanceOf(IllegalStateException.class)
+            .hasStackTraceContaining("allow-ephemeral-key=true on a non-loopback address");
+
+        // 5. Direct boundary matrix check: loopback passes; non-loopback passes only when both dev flags are false
+        assertThatCode(() -> OrderDemoStartupGuard.validateBindAndCredentialBoundary(
+            InetAddress.getByName("127.0.0.1"), true, true)).doesNotThrowAnyException();
+        assertThatCode(() -> OrderDemoStartupGuard.validateBindAndCredentialBoundary(
+            InetAddress.getByName("::1"), true, true)).doesNotThrowAnyException();
+        assertThatCode(() -> OrderDemoStartupGuard.validateBindAndCredentialBoundary(
+            InetAddress.getByName("0.0.0.0"), false, false)).doesNotThrowAnyException();
+        assertThatThrownBy(() -> OrderDemoStartupGuard.validateBindAndCredentialBoundary(
+            null, true, false))
+            .isInstanceOf(IllegalStateException.class)
+            .hasMessageContaining("0.0.0.0/wildcard");
     }
 
     @Test

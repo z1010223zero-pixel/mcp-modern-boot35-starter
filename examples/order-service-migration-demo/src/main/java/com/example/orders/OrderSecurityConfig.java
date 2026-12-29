@@ -1,5 +1,6 @@
 package com.example.orders;
 
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.security.config.Customizer;
@@ -14,6 +15,8 @@ import org.springframework.security.web.SecurityFilterChain;
 /**
  * Host-owned stateless HTTP security protecting both existing REST endpoints
  * ({@code /api/**}) and the Modern MCP endpoint ({@code /mcp}).
+ * <p>Synthetic in-memory users are gated behind {@code demo.security.allow-in-memory-users=true}
+ * and enforced as loopback-only by {@link OrderDemoStartupGuard}.
  */
 @Configuration
 public class OrderSecurityConfig {
@@ -31,6 +34,7 @@ public class OrderSecurityConfig {
     }
 
     @Bean
+    @ConditionalOnProperty(prefix = "demo.security", name = "allow-in-memory-users", havingValue = "true")
     UserDetailsService userDetailsService() {
         UserDetails analyst = User.withUsername("analyst")
             .password("{noop}analyst-demo-pass")
