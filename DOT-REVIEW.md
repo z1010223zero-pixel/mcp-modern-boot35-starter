@@ -277,3 +277,13 @@ M1 独立制品接入及两项原缺陷实质闭合；新增队列 P2 与上述�
 - DOT001–016、#1–3保持原限定VERIFIED/CLOSED。新增外部官方runner、真实迁移demo、跨OS/真实取消和正式发布未验，内部测试不得替代。无新Issue、无生产代码修改或发布批准。
 
 本轮仅维护独立审计文档。
+
+## 审核记录 023 · 2026-12-29 15:26（UTC+8）
+
+审核对象：[main@a6d7dae](https://github.com/z1010223zero-pixel/mcp-modern-boot35-starter/commit/a6d7daec39f6f89dba9bd601f91c17692b8fca9e)，完整 SHA `a6d7daec39f6f89dba9bd601f91c17692b8fca9e`；独立模型 GPT-6.2 Astra Ultra。相对上轮向前1、落后0，16文件，新增订单服务迁移示例及CI；基础保护与审计链一致。[精确 CI 52467415955/job162310689269](https://github.com/z1010223zero-pixel/mcp-modern-boot35-starter/actions/runs/52467415955/job/162310689269) JDK17，Host A14+B1 9+Starter34+独立消费5+Demo4=66/66，零失败/跳过；含示例四模块各5项生产GAV BOM通过。独立源码与原CI核查，未运行仓库代码。
+
+- **迁移示例 · VERIFIED（迁移后合成应用范围）**：独立示例Boot3.5.16/JDK17/SpringAI1.1.8、H2/JDBC/Tomcat与官方Java客户端真实HTTP；CI的4个测试验证 MCP创建后REST读取、被拒写与回滚计数、角色分离、异步principal及SSE进度消息。仅迁移后示例与README的前后POM说明，未执行迁移前的同一业务版本并对比制品或源文件不变，不等于既有实际生产系统迁移验收。
+- **DOT-018 · P2 · OPEN（示例安全默认值）**：示例运行配置应明确仅监听回环地址，保持示例账户和状态签名配置在合成开发用途，不依赖协议Host/Origin策略作为网络监听边界。生产或外部监听必须明确配置安全凭据与部署策略，补安全默认值的运行时断言；仅示例安全配置建议，未发现Starter本体回归或观察实际部署暴露。不公开具体凭据或可利用细节。
+- DOT001–017及#1–3仍原限定VERIFIED/CLOSED。官方外部runner仍未执行；与内部Java SDK互通分开，建议先对精确打包制品与独立消费者执行Modern命名smoke，再固定2026-07-28完整清单37评分/13未评分及逐场景checks.json，区分skip/fail/absent和真实通过。发布清单、跨OS/真实取消及正式发布仍待。
+
+本轮仅维护独立审计文档，不新建Issue或修改生产代码。
