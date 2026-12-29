@@ -336,3 +336,13 @@ M1 独立制品接入及两项原缺陷实质闭合；新增队列 P2 与上述�
 - **DOT-022 · P1 · OPEN（HMAC轮换可用性/文档契约）**：RotatingRequestStateCodec:19–22 推荐直接滚动切换主签发密钥并保留旧验证密钥，而:38–55 始终以主密钥签发。McpModernStarterMultiNodeAndShutdownRealHttpTest:497–525 已实际断言轮换节点新签发状态在尚未轮换节点被拒绝；因此现有测试证明新节点接受旧状态、旧键退休后拒绝及新签发验证，但不证明混合部署期间零停机。建议分阶段：所有副本先预配置兼容验证集合且仍由旧键签发，再逐步切换签发主键，最后一次旧签发后至少保留旧键有效期，之后退休；或明确需要原子切换/流量隔离前提。验收应覆盖混合阶段两个方向的真实HTTP续接、退休后拒绝、保持原有身份/有效期限制和无副作用负控。此为测试自身显示的可用性边界，不代表已发生生产故障。
 - **DOT-021 · P2 · OPEN**：SSE测试代码本轮未修改，先前双首帧后断连、完整流终态及范围文档的验收待补。三路实际并发原限定结果保持。
 - DOT001–020与#1–3维持原限定VERIFIED/CLOSED；完整适用conformance、独立跨进程和发布仍待，不新增Issue、不修改main。
+
+
+## 审核记录 030 · 2026-12-30 07:26（UTC+8）
+
+审核对象：[main@31f1625](https://github.com/z1010223zero-pixel/mcp-modern-boot35-starter/commit/31f1625daffa793bce1c0c92abaede255f990682)，完整 SHA `31f1625daffa793bce1c0c92abaede255f990682`；独立模型 GPT-6.2 Astra Ultra。相对上轮向前3、落后0，24文件，基础保护和审计链一致。[CI 52635022537/job162882538445](https://github.com/z1010223zero-pixel/mcp-modern-boot35-starter/actions/runs/52635022537/job/162882538445)：Temurin17，14+9+41+5+5=74/74，零失败/跳过；MultiSSE2/2、MultiNode5/5、4模块BOM及fixture BOM通过，harness5/5。官方0.2.0固定24/24场景，80成功/0失败/0警告/5跳/1INFO，VERIFY_RC0。JAR摘要前缀c3c06230c0a8d25e；artifact18193970093 28860B sha256:68c0dddb61a0a9a8229b6952fb5bd472740d9f6292727689053cc11a9d12e3fa（日志，未解包）。未在本地重跑项目。
+
+- **DOT-021 · P2 · VERIFIED（真实HTTP、合成受控流范围）**：McpModernConcurrentMultiSseRealHttpTest:112–150 三条实际首帧、真实guard active=3，单独放行B后读到自然EOF、A/C仍活跃且guard=2，最终归零；162–212 两条首帧确认后断连，另一条完整完成，显式释放断连任务合作闸门后guard归零。226–303,341–361读取完整流至EOF、精确3个JSON data帧与终态ID、身份/进度隔离；422–450守护worker实际读取SecurityContextHolder。原并发、断连与完整流验收闭合。非断连即取消/任意SSE格式、任意异步任务或跨进程保证。
+- **DOT-022 · P1 · VERIFIED（分阶段配置限定）**：RotatingRequestStateCodec:19–32 明确全员先预配兼容验证、再切签发、最后旧签发后至少TTL退休；MultiNodeAndShutdownRealHttpTest:419–552真实嵌入容器HTTP双向合法续接、双向身份/篡改拒绝且无业务回调、跳过预配置拒绝、退休后旧拒新收；562–595短TTL过期拒绝。现有有限可用性问题闭合；非任意滚动部署已实测，也非跨进程/业务幂等性保证。旧未发布快照的配置项改名须同步迁移。
+- **0.1.0 RC 打包 · 已构建，发布验收仍待**：POM元信息、仓库LICENSE与源码/Javadoc插件齐备，CI实际生成三种JAR并断言非空、安装后消费者测试通过。签名与Central上传均未执行；仅根据owner匹配不能证明Central namespace实际授权。RELEASE_CHECKLIST:20仍引用旧SHA/CI，更新为最终确切候选及实际回执；37的命名空间状态应由维护者核验；在发布前检查实际归档内许可证/必要元数据和发布包摘要，与所验制品对应（现有CI未解包，不能断言归档缺失或已包括）。74–78先verify再clean deploy会重新构建，不能自动等同同一制品。以上是发布收尾证据要求，不重开已通过的功能门槛。
+- DOT001–022及#1–3维持限定VERIFIED/CLOSED；固定工具型24场景非全部37 scored/13 unscored。未批准发布、未签名/上传/推tag、不新增Issue、不修改main。
