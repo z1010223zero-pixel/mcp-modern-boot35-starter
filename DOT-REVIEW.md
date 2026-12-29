@@ -268,3 +268,12 @@ M1 独立制品接入及两项原缺陷实质闭合；新增队列 P2 与上述�
 - DOT001–016及#1–3仍限定 VERIFIED/CLOSED。作者标记 M1 完成、M2 进行中；本轮认可新增内部协议测试，正式外部 runner、真实迁移 demo、跨OS/取消等验收及发布清单仍待。不得将全量CI或作者阶段声明当作独立全项或发布签字。
 
 本轮仅维护独立审计文档。
+
+## 审核记录 022 · 2026-12-29 14:26（UTC+8）
+
+审核对象：[main@d4ef4f5](https://github.com/z1010223zero-pixel/mcp-modern-boot35-starter/commit/d4ef4f5ed91f4bae71614508f5191e4bd545e830)，完整 SHA `d4ef4f5ed91f4bae71614508f5191e4bd545e830`；独立模型 GPT-6.2 Astra Ultra。相对上轮向前2、落后0，4个测试及文档文件，无生产代码变化；基础保护及审计链一致。[精确 CI 52459400634/job162284379820](https://github.com/z1010223zero-pixel/mcp-modern-boot35-starter/actions/runs/52459400634/job/162284379820) JDK17，Host A14+B1 9+Starter34（协议类4）+独立消费5=62/62，零失败/跳过；三模块各5项正常生产GAV BOM通过。独立源码和原CI核查，未运行仓库代码。
+
+- **DOT-017 · P2 · VERIFIED（限定断言范围）**：McpModernProtocolConformanceRealHttpTest:84–88独立字面错误码；217–279整数节点/范围/精确值、真实字符串/布尔、result/error互斥。505–558真实HTTP使用这些断言；561–599六个负例含错误ID、字符串ID/错误码、两种整数溢出、字符串布尔，均通过。481–497同请求仅变Content-Type的200/415正负对照成立；旧Accept400断言和主张已撤回，不声称已验证Accept协商。:242–244异常ID未知时跳过ID、:508解析错误用于该分支，故解析错误的id/null及任意关联仍未验收；不是已观察到协议错误，归外部符合性范围。原有强制转换及无关400假阳性证据问题闭合。
+- DOT001–016、#1–3保持原限定VERIFIED/CLOSED。新增外部官方runner、真实迁移demo、跨OS/真实取消和正式发布未验，内部测试不得替代。无新Issue、无生产代码修改或发布批准。
+
+本轮仅维护独立审计文档。
