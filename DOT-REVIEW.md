@@ -299,3 +299,11 @@ M1 独立制品接入及两项原缺陷实质闭合；新增队列 P2 与上述�
 - DOT001–018按原限定VERIFIED，#1–3保持CLOSED。官方外部核心验收取得实质进展；发布清单、适用MRTR/完整范围与跨OS、真实取消等仍待，不自动批准发布。
 
 本轮仅维护独立审计文档，不新增Issue或修改生产代码。
+
+## 审核记录 025 · 2026-12-29 18:26（UTC+8）
+
+审核对象：[main@eaea3a0](https://github.com/z1010223zero-pixel/mcp-modern-boot35-starter/commit/eaea3a0ae41a08da99a51c52287818e9e1a18363)，完整 SHA `eaea3a0ae41a08da99a51c52287818e9e1a18363`；独立模型 GPT-6.2 Astra Ultra。相对上轮向前3、落后0，9文件，无Starter生产代码变更；基础保护和审计链一致。[CI 52497509789/job162410747850](https://github.com/z1010223zero-pixel/mcp-modern-boot35-starter/actions/runs/52497509789/job/162410747850) JDK17 14+9+34+5+5=67/67，四模块五项BOM、fixture BOM、harness 3/3通过；官方runner 0.2.0/Modern 11场景46成功、0失败/警告、5跳过、1 INFO；JAR摘要日志前缀09afc6973d4a4cff；[artifact18135530146](https://github.com/z1010223zero-pixel/mcp-modern-boot35-starter/actions/runs/52497509789/artifacts/18135530146) 13808B sha256:9b81498c56d4c78680913f94d60bca96ac95cba2df4e697db94fdacdee0a7b93（元数据/日志，未解包）。独立源码与既有CI核查，无新执行。
+
+- **DOT-019 · P1 · VERIFIED（原输出目录误清空范围）**：run-official-conformance.sh:34–48只新建独占目录，不清理父或旧目录；test_conformance_harness.py:59–138危险/冲突/失败哨兵控制由CI通过。53–67仍共享Maven build产物，非同一checkout的并行安全保证，若并行运行须隔离build根或明确串行。
+- **DOT-020 · P2 · PARTIAL**：run-official-conformance.sh:79–102,104–175,194–198 活子进程、每轮Modern身份匹配与场景前存活，verify_conformance_results.py:65–141 唯一非空checks.json、必要ID、拒失败/警告/全跳过；真实11场景及CI上传回执有进展。原回执门槛仍有两项有限差距：12–34只列出部分核心必要检查，补齐固定fixture/runner实际应通过的ID和明确允许跳过/INFO清单（如已执行的版本头不匹配检查）；200–235在处理runner非零退出前可生成独立PASS回执，归档应反映每场景实际退出与全局最终结论。补缺失一项必需检查和完整checks但runner非零的负控，不只看退出或总数。本轮没有发现实际串服务或漏跑；仍非37/13完整认证、MRTR及实际多SSE流并发测试。
+- DOT001–019原限定VERIFIED、#1–3 CLOSED。发布清单已明确BLOCKED；不批准发布。仅维护独立审计文档。
