@@ -1,8 +1,8 @@
 # Release Readiness Checklist (`mcp-modern-boot35-starter`)
 
-> **Current Status: `RELEASE CANDIDATE READY (0.1.0) — AWAITING DOT VERIFICATION OF DOT-021/DOT-022 & FINAL SIGN-OFF / PUBLISHING`**
+> **Current Status: `RELEASE CANDIDATE VERIFIED (0.1.0) — ALL DOT-001..DOT-022 VERIFIED; AWAITING MAINTAINER SIGN-OFF / PUBLISHING CREDENTIALS`**
 >
-> **Strict Policy**: No automated publishing, Maven Central upload, GitHub Release creation, or git tag pushing is permitted. Packaging metadata, license, `-sources.jar`, `-javadoc.jar`, and the opt-in manual `-Prelease` profile are complete for `io.github.z1010223zero-pixel:mcp-modern-boot35-starter:0.1.0`. Final tag/upload requires `DOT-021` & `DOT-022` verification on the exact RC commit plus maintainer GPG signing key and Sonatype Central Portal token.
+> **Strict Policy**: No automated publishing, Maven Central upload, GitHub Release publication, or git tag pushing is permitted. Packaging metadata, embedded `META-INF/LICENSE` in all 3 JARs, reproducible timestamps, `scripts/verify_release_artifacts.py`, opt-in `-Prelease` profile, and manual `workflow_dispatch`-only `.github/workflows/release.yml` are complete for `io.github.z1010223zero-pixel:mcp-modern-boot35-starter:0.1.0`.
 
 ---
 
@@ -10,14 +10,14 @@
 
 - [x] M0 PoC findings (`DOT-001`..`DOT-007`, Issue `#1`) independently `VERIFIED` / `CLOSED` by Dot.
 - [x] M1 Starter findings (`DOT-008`..`DOT-016`, Issues `#2` & `#3`) independently `VERIFIED` / `CLOSED` by Dot.
-- [x] M2 findings (`DOT-017`, `DOT-018`, `DOT-019`, `DOT-020`) independently `VERIFIED` by Dot on `main@7b52087f4e3a2f4a9e8271eb7c1ff5c5f2a4f1a2` + CI run `52515404357` (`origin/dot-audit@4bbc80376a93f530b4fb3f2deee6eb5ebafcd6d1`); 13-scenario tool MRTR conformance verified by Dot on `main@dec6343c1db1430214b961a9d3c04abb7546fee8` + CI run `52567262767` (`origin/dot-audit@acba7ab`).
-- [ ] Verify `DOT-021` and `DOT-022` (currently `READY_FOR_REVIEW` in `docs/REVIEW_TRACKER.md`) on the exact `0.1.0` RC commit SHA, with zero `OPEN` / `REOPENED` items and zero open GitHub Issues.
+- [x] M2 findings (`DOT-017`..`DOT-022`) independently `VERIFIED` by Dot: `DOT-017`..`DOT-020` on `main@7b52087f4e3a2f4a9e8271eb7c1ff5c5f2a4f1a2` / CI `52515404357` (`origin/dot-audit@4bbc80376a93f530b4fb3f2deee6eb5ebafcd6d1`); 13-scenario tool MRTR conformance on `main@dec6343c1db1430214b961a9d3c04abb7546fee8` / CI `52567262767` (`origin/dot-audit@acba7ab`); `DOT-021` & `DOT-022` on `main@31f1625daffa793bce1c0c92abaede255f990682` / CI `52635022537` (`origin/dot-audit@3624f39`, `74/74` Java, `5/5` harness, `24/24` official conformance `80/0/0/5/1`, `artifact 18193970093`).
+- [ ] Re-confirm zero `OPEN` / `REOPENED` items and zero open GitHub Issues on the exact final release commit SHA right before signing/uploading.
 
 ---
 
-## 2. Full Verification Matrix & Spring Boot `3.5.16` BOM Gate (`PASSING ON SNAPSHOT`)
+## 2. Full Verification Matrix & Spring Boot `3.5.16` BOM Gate (`PASSING ON 0.1.0 RC`)
 
-All checks below must pass cleanly on the exact release-candidate commit SHA (verified on `main@47402198a1ed57f8971633f3e10dcf7215e771d9` via GitHub Actions CI run `52496815196`):
+All checks below must pass cleanly on the exact release-candidate commit SHA (last verified on `main@31f1625daffa793bce1c0c92abaede255f990682` via GitHub Actions CI run `52635022537`; artifact-inspection gate added in this RC commit):
 
 - [x] **Host A (`poc/host-a-vanilla`)**: `mvn -B test` + `scripts/verify_bom_versions.py --self-test` + strict resolved-GAV BOM check (`BOM_VERIFY_OK`).
 - [x] **Host B Path B1 (`poc/host-b-spring-ai-11`)**: `mvn -B test` + strict resolved-GAV BOM check (`BOM_VERIFY_OK`).
@@ -30,12 +30,15 @@ All checks below must pass cleanly on the exact release-candidate commit SHA (ve
   - `bash conformance/run-official-conformance.sh` (`@modelcontextprotocol/conformance@0.2.0`, `--spec-version 2026-07-28`, `24/24` tools-focused core + MRTR scenarios, `RECEIPT_VERIFY_OK: passed=80 failed=0 warnings=0 skipped=5 info=1`, `CONFORMANCE_FIXTURE_BOM_OK`, `starter_jar=mcp-modern-boot35-starter-0.1.0.jar`).
   - CI artifact `official-conformance-2026-07-28-results` (raw `checks.json` + `conformance-receipt.json` with 64-hex `starter_jar_sha256`) uploaded and inspectable.
 
+- [x] **Artifact Contents & Checksum Continuity (`scripts/verify_release_artifacts.py`)**: `--self-test` (`1` positive + `4` negative controls), byte-exact `META-INF/LICENSE` embedded in `.jar`, `-sources.jar`, and `-javadoc.jar`, embedded `META-INF/maven/.../pom.xml` metadata checks, `release-artifacts-manifest.json` + `SHA256SUMS.txt`, and `starter_jar_sha256` cross-check against `conformance-receipt.json` (uploaded as CI artifact `release-candidate-0.1.0-artifacts`).
+
 ---
 
-## 3. Maven Central & Packaging Requirements (`COMPLETED FOR 0.1.0 RC`)
+## 3. Maven Central & Packaging Requirements (`PACKAGING READY — CENTRAL PORTAL AUTH TO CONFIRM`)
 
-- [x] **Verified Namespace (`groupId`)**: Updated `<groupId>` to `io.github.z1010223zero-pixel` (matching GitHub repository owner) across `starter/mcp-modern-boot35-starter/pom.xml` and all consumer/demo/conformance POMs.
-- [x] **Open-Source License**: Added repository root `LICENSE` (Apache License, Version 2.0) and declared `<licenses>` in `starter/mcp-modern-boot35-starter/pom.xml`.
+- [x] **POM `groupId` Alignment**: Updated `<groupId>` to `io.github.z1010223zero-pixel` (matching GitHub repository owner) across `starter/mcp-modern-boot35-starter/pom.xml` and all consumer/demo/conformance POMs.
+- [ ] **Sonatype Central Portal Namespace Authorization**: Maintainer confirms `io.github.z1010223zero-pixel` is verified and authorized in Sonatype Central Portal before running Maven Central staging upload.
+- [x] **Open-Source License**: Added repository root `LICENSE` (Apache License, Version 2.0), declared `<licenses>` in `starter/mcp-modern-boot35-starter/pom.xml`, and embedded `META-INF/LICENSE` inside all 3 JARs (`.jar`, `-sources.jar`, `-javadoc.jar`).
 - [x] **Complete POM Metadata**: Populated `<url>`, `<developers>` (public GitHub identity only — no private contact details), and `<scm>` in `starter/mcp-modern-boot35-starter/pom.xml`.
 - [x] **Sources & Javadoc Artifacts**: Configured `maven-source-plugin` (`jar-no-fork`) and `maven-javadoc-plugin` (`failOnError=true`, `source=17`, `doclint=all,-missing`) in `starter/mcp-modern-boot35-starter/pom.xml` and verified non-empty `-sources.jar` and `-javadoc.jar` generation (asserted in CI).
 - [x] **Manual Signing & Publishing Profile**: Added opt-in `-Prelease` profile (`maven-gpg-plugin:3.2.7` + `central-publishing-maven-plugin:0.7.0` with `publishingServerId=central`, `autoPublish=false`). No private keys or tokens are stored in the repository.
@@ -63,21 +66,39 @@ All checks below must pass cleanly on the exact release-candidate commit SHA (ve
 
 ---
 
-## 6. Manual Publishing Runbook (`0.1.0`)
+## 6. Manual Publishing Runbook (`0.1.0` — Single-Build Artifact Continuity)
 
-Execute locally only **after** GitHub Actions CI passes and `DOT-021`/`DOT-022` are marked `VERIFIED` on the exact release commit:
+Never run a second `clean` between verification and `deploy`. Both options below sign and publish the **exact** JARs verified by `scripts/verify_release_artifacts.py` and the official conformance receipt.
 
+### Option A: Manual GitHub Actions (`workflow_dispatch`-only)
+Run `.github/workflows/release.yml` manually from the Actions tab with:
+- `release_version`: `0.1.0`
+- `confirm_phrase`: `RELEASE-0.1.0`
+- `create_draft_github_release`: `true` (creates a **Draft** GitHub Release attaching `.jar`, `-sources.jar`, `-javadoc.jar`, `pom.xml`, `release-artifacts-manifest.json`, `SHA256SUMS.txt`, and `conformance-receipt.json`)
+- `upload_maven_central_staging`: `true` only after configuring repository secrets `GPG_PRIVATE_KEY`, `GPG_PASSPHRASE`, `CENTRAL_USERNAME`, `CENTRAL_PASSWORD` (stages with `autoPublish=false`; never auto-publishes).
+
+### Option B: Local Maintainer Release (Single Build)
 ```bash
 # 1. Confirm local GPG signing key and Sonatype Central Portal server entry (`<id>central</id>`) in ~/.m2/settings.xml
 gpg --list-secret-keys --keyid-format=long
 
-# 2. Verify signed bundle locally (does not publish; autoPublish=false in central-publishing-maven-plugin)
+# 2. Single clean build, test, package, and GPG sign (does NOT upload; autoPublish=false)
 mvn -f starter/mcp-modern-boot35-starter/pom.xml -B -Prelease clean verify
 
-# 3. Upload staging bundle to Sonatype Central Portal (review and click Publish in Central Portal UI)
-mvn -f starter/mcp-modern-boot35-starter/pom.xml -B -Prelease clean deploy
+# 3. Verify exact JAR contents, META-INF/LICENSE, POM metadata, and emit manifest + SHA256SUMS
+python3 scripts/verify_release_artifacts.py \
+  --starter-dir starter/mcp-modern-boot35-starter \
+  --license-file LICENSE \
+  --group-id io.github.z1010223zero-pixel \
+  --artifact-id mcp-modern-boot35-starter \
+  --version 0.1.0 \
+  --manifest-out starter/mcp-modern-boot35-starter/target/release-artifacts-manifest.json \
+  --sha256sums-out starter/mcp-modern-boot35-starter/target/SHA256SUMS.txt
 
-# 4. Create signed tag and push (then draft/publish GitHub Release attaching JARs + conformance-receipt.json)
+# 4. Upload those exact already-verified & signed artifacts (NO clean!) to Sonatype Central staging
+mvn -f starter/mcp-modern-boot35-starter/pom.xml -B -Prelease -DskipTests deploy
+
+# 5. Create signed tag and push (then publish Draft GitHub Release with JARs + manifest + conformance-receipt.json)
 git tag -s v0.1.0 -m "mcp-modern-boot35-starter 0.1.0"
 git push origin v0.1.0
 ```

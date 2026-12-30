@@ -27,7 +27,7 @@ All notable changes to `mcp-modern-boot35-starter` are documented in this file.
 - **Observability & Tooling**:
   - Optional Micrometer `Observation` integration (`McpModernObservationAutoConfiguration`) with bounded low-cardinality tags, stackless sanitized `McpModernObservationException` categories, committed vs. uncommitted async status fidelity, and deterministic detached-filter cleanup.
   - Standard packaged `META-INF/spring-configuration-metadata.json` covering all 16 `mcp.modern.server.*` properties.
-  - Packaging metadata (`LICENSE`, `-sources.jar`, `-javadoc.jar`) and opt-in manual `-Prelease` profile (`maven-gpg-plugin` + `central-publishing-maven-plugin`).
+  - Packaging metadata (`LICENSE`, embedded `META-INF/LICENSE` in `.jar`/`-sources.jar`/`-javadoc.jar`, reproducible build timestamps, `scripts/verify_release_artifacts.py` manifest + conformance receipt cross-check) and opt-in manual `-Prelease` profile (`maven-gpg-plugin` + `central-publishing-maven-plugin`) plus `workflow_dispatch`-only `.github/workflows/release.yml`.
 
 ### Verified Conformance & Compatibility
 - External official `@modelcontextprotocol/conformance@0.2.0` (`--spec-version 2026-07-28`): `24/24` tools-focused server scenarios (`11` core + `13` MRTR `input-required-result-*`), `80` passed checks, `0` failed, `0` warnings, `5` `SKIPPED` subscription checks, `1` `INFO` (`server-sse-multiple-streams` JSON response).

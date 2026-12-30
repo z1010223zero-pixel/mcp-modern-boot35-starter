@@ -60,9 +60,15 @@ jobs:
         working-directory: starter/mcp-modern-boot35-starter
         run: |
           mvn -B install
-          test -s target/mcp-modern-boot35-starter-0.1.0.jar
-          test -s target/mcp-modern-boot35-starter-0.1.0-sources.jar
-          test -s target/mcp-modern-boot35-starter-0.1.0-javadoc.jar
+          python3 ../../scripts/verify_release_artifacts.py --self-test
+          python3 ../../scripts/verify_release_artifacts.py \
+            --starter-dir . \
+            --license-file ../../LICENSE \
+            --group-id io.github.z1010223zero-pixel \
+            --artifact-id mcp-modern-boot35-starter \
+            --version 0.1.0 \
+            --manifest-out target/release-artifacts-manifest.json \
+            --sha256sums-out target/SHA256SUMS.txt
           mvn -B dependency:tree -DoutputFile=target/ci-dep-tree.txt
           python3 ../../scripts/verify_bom_versions.py target/ci-dep-tree.txt
 
@@ -99,11 +105,40 @@ jobs:
           python3 conformance/test_conformance_harness.py
           bash conformance/run-official-conformance.sh
 
+      - name: Cross-check Release JAR SHA-256 against Official Conformance Receipt
+        run: |
+          RECEIPT="$(find conformance/mcp-modern-boot35-conformance-fixture/target/conformance-results -name conformance-receipt.json | head -n 1)"
+          test -f "${RECEIPT}"
+          python3 scripts/verify_release_artifacts.py \
+            --starter-dir starter/mcp-modern-boot35-starter \
+            --license-file LICENSE \
+            --group-id io.github.z1010223zero-pixel \
+            --artifact-id mcp-modern-boot35-starter \
+            --version 0.1.0 \
+            --conformance-receipt "${RECEIPT}" \
+            --manifest-out starter/mcp-modern-boot35-starter/target/release-artifacts-manifest.json \
+            --sha256sums-out starter/mcp-modern-boot35-starter/target/SHA256SUMS.txt
+
       - name: Upload Official Conformance Raw Artifacts (checks.json & conformance-receipt.json)
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: official-conformance-2026-07-28-results
           path: conformance/mcp-modern-boot35-conformance-fixture/target/conformance-results/
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Upload Release Candidate 0.1.0 Artifacts & Manifest
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-candidate-0.1.0-artifacts
+          path: |
+            starter/mcp-modern-boot35-starter/target/mcp-modern-boot35-starter-0.1.0.jar
+            starter/mcp-modern-boot35-starter/target/mcp-modern-boot35-starter-0.1.0-sources.jar
+            starter/mcp-modern-boot35-starter/target/mcp-modern-boot35-starter-0.1.0-javadoc.jar
+            starter/mcp-modern-boot35-starter/pom.xml
+            starter/mcp-modern-boot35-starter/target/release-artifacts-manifest.json
+            starter/mcp-modern-boot35-starter/target/SHA256SUMS.txt
           if-no-files-found: error
           retention-days: 14

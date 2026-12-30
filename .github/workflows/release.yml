@@ -1,0 +1,170 @@
+name: Manual Release (Single-Build Draft & Optional Central Staging)
+
+on:
+  workflow_dispatch:
+    inputs:
+      release_version:
+        description: 'Exact version matching starter/mcp-modern-boot35-starter/pom.xml (e.g. 0.1.0)'
+        required: true
+        default: '0.1.0'
+        type: string
+      confirm_phrase:
+        description: 'Type RELEASE-<version> (e.g. RELEASE-0.1.0) to confirm'
+        required: true
+        type: string
+      create_draft_github_release:
+        description: 'Create a Draft GitHub Release (never auto-published) with JARs, checksums & receipt'
+        required: false
+        default: true
+        type: boolean
+      upload_maven_central_staging:
+        description: 'Sign & upload exact verified JARs to Sonatype Central Portal staging (autoPublish=false; requires secrets)'
+        required: false
+        default: false
+        type: boolean
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Guard confirmation phrase and POM version match
+        env:
+          REL_VER: ${{ inputs.release_version }}
+          CONFIRM: ${{ inputs.confirm_phrase }}
+        run: |
+          if [ "${CONFIRM}" != "RELEASE-${REL_VER}" ]; then
+            echo "ERROR: confirm_phrase must equal RELEASE-${REL_VER}" >&2
+            exit 1
+          fi
+          python3 - "${REL_VER}" <<'PYEOF'
+          import sys, xml.etree.ElementTree as ET
+          from pathlib import Path
+          expected = sys.argv[1]
+          root = ET.fromstring(Path("starter/mcp-modern-boot35-starter/pom.xml").read_bytes())
+          ns = root.tag.split("}")[0] + "}" if root.tag.startswith("{") else ""
+          actual = root.findtext(f"{ns}version")
+          if actual != expected:
+              print(f"ERROR: starter pom.xml version {actual!r} != requested {expected!r}", file=sys.stderr)
+              sys.exit(1)
+          print(f"VERSION_GUARD_OK: {actual}")
+          PYEOF
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+          cache: maven
+
+      - name: Set up Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Single-build Starter clean install & internal artifact verification
+        env:
+          REL_VER: ${{ inputs.release_version }}
+        working-directory: starter/mcp-modern-boot35-starter
+        run: |
+          mvn -B clean install
+          python3 ../../scripts/verify_release_artifacts.py --self-test
+          python3 ../../scripts/verify_release_artifacts.py \
+            --starter-dir . \
+            --license-file ../../LICENSE \
+            --group-id io.github.z1010223zero-pixel \
+            --artifact-id mcp-modern-boot35-starter \
+            --version "${REL_VER}" \
+            --manifest-out target/release-artifacts-manifest.json \
+            --sha256sums-out target/SHA256SUMS.txt
+          mvn -B dependency:tree -DoutputFile=target/ci-dep-tree.txt
+          python3 ../../scripts/verify_bom_versions.py target/ci-dep-tree.txt
+
+      - name: Verify consumer smoke, migration demo, Host A & Host B1
+        run: |
+          mvn -f starter/mcp-modern-boot35-consumer-smoke/pom.xml -B test
+          mvn -f examples/order-service-migration-demo/pom.xml -B test
+          mvn -f poc/host-a-vanilla/pom.xml -B test
+          mvn -f poc/host-b-spring-ai-11/pom.xml -B test
+          python3 scripts/verify_bom_versions.py --self-test
+          for mod in examples/order-service-migration-demo poc/host-a-vanilla poc/host-b-spring-ai-11; do
+            mvn -f "${mod}/pom.xml" -B dependency:tree -DoutputFile=target/ci-dep-tree.txt
+            python3 scripts/verify_bom_versions.py "${mod}/target/ci-dep-tree.txt"
+          done
+
+      - name: Run official MCP 2026-07-28 conformance (24 scenarios) & cross-check JAR SHA-256
+        env:
+          REL_VER: ${{ inputs.release_version }}
+          CONFORMANCE_OUTPUT_DIR: conformance/mcp-modern-boot35-conformance-fixture/target/conformance-results
+        run: |
+          python3 conformance/test_conformance_harness.py
+          bash conformance/run-official-conformance.sh
+          RECEIPT="$(find "${CONFORMANCE_OUTPUT_DIR}" -name conformance-receipt.json | head -n 1)"
+          test -f "${RECEIPT}"
+          cp "${RECEIPT}" starter/mcp-modern-boot35-starter/target/conformance-receipt.json
+          python3 scripts/verify_release_artifacts.py \
+            --starter-dir starter/mcp-modern-boot35-starter \
+            --license-file LICENSE \
+            --group-id io.github.z1010223zero-pixel \
+            --artifact-id mcp-modern-boot35-starter \
+            --version "${REL_VER}" \
+            --conformance-receipt starter/mcp-modern-boot35-starter/target/conformance-receipt.json \
+            --manifest-out starter/mcp-modern-boot35-starter/target/release-artifacts-manifest.json \
+            --sha256sums-out starter/mcp-modern-boot35-starter/target/SHA256SUMS.txt
+
+      - name: Create Draft GitHub Release (never auto-published)
+        if: inputs.create_draft_github_release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REL_VER: ${{ inputs.release_version }}
+        run: |
+          TAG="v${REL_VER}"
+          gh release create "${TAG}" \
+            --draft \
+            --target "${{ github.sha }}" \
+            --title "mcp-modern-boot35-starter ${REL_VER}" \
+            --notes-file CHANGELOG.md \
+            "starter/mcp-modern-boot35-starter/target/mcp-modern-boot35-starter-${REL_VER}.jar" \
+            "starter/mcp-modern-boot35-starter/target/mcp-modern-boot35-starter-${REL_VER}-sources.jar" \
+            "starter/mcp-modern-boot35-starter/target/mcp-modern-boot35-starter-${REL_VER}-javadoc.jar" \
+            "starter/mcp-modern-boot35-starter/pom.xml" \
+            "starter/mcp-modern-boot35-starter/target/release-artifacts-manifest.json" \
+            "starter/mcp-modern-boot35-starter/target/SHA256SUMS.txt" \
+            "starter/mcp-modern-boot35-starter/target/conformance-receipt.json"
+
+      - name: Sign & upload exact verified JARs to Sonatype Central Portal staging (no clean rebuild)
+        if: inputs.upload_maven_central_staging
+        env:
+          GPG_PRIVATE_KEY: ${{ secrets.GPG_PRIVATE_KEY }}
+          GPG_PASSPHRASE: ${{ secrets.GPG_PASSPHRASE }}
+          CENTRAL_USERNAME: ${{ secrets.CENTRAL_USERNAME }}
+          CENTRAL_PASSWORD: ${{ secrets.CENTRAL_PASSWORD }}
+        working-directory: starter/mcp-modern-boot35-starter
+        run: |
+          if [ -z "${GPG_PRIVATE_KEY}" ] || [ -z "${GPG_PASSPHRASE}" ] || [ -z "${CENTRAL_USERNAME}" ] || [ -z "${CENTRAL_PASSWORD}" ]; then
+            echo "ERROR: Missing required secret(s): GPG_PRIVATE_KEY, GPG_PASSPHRASE, CENTRAL_USERNAME, CENTRAL_PASSWORD" >&2
+            exit 1
+          fi
+          GNUPGHOME="$(mktemp -d)"
+          export GNUPGHOME
+          chmod 700 "${GNUPGHOME}"
+          printf '%s' "${GPG_PRIVATE_KEY}" | gpg --batch --import
+          mkdir -p "${HOME}/.m2"
+          cat > "${HOME}/.m2/settings.xml" <<EOF
+          <settings>
+            <servers>
+              <server>
+                <id>central</id>
+                <username>${CENTRAL_USERNAME}</username>
+                <password>${CENTRAL_PASSWORD}</password>
+              </server>
+            </servers>
+          </settings>
+          EOF
+          # Deploy WITHOUT clean so the exact JARs verified above are signed & staged (autoPublish=false).
+          mvn -B -Prelease -DskipTests -Dgpg.passphrase="${GPG_PASSPHRASE}" deploy
