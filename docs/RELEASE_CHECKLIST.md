@@ -1,6 +1,6 @@
 # Release Readiness Checklist (`mcp-modern-boot35-starter`)
 
-> **Current Status: `RELEASE CANDIDATE VERIFIED (0.1.0) — ALL DOT-001..DOT-022 VERIFIED; AWAITING MAINTAINER SIGN-OFF / PUBLISHING CREDENTIALS`**
+> **Version `0.1.0` is published on Maven Central.** See the [dependency and published JAR checksum](../README.md#maven-dependency).
 >
 > **Strict Policy**: No automated publishing, Maven Central upload, GitHub Release publication, or git tag pushing is permitted. Packaging metadata, embedded `META-INF/LICENSE` in all 3 JARs, reproducible timestamps, `scripts/verify_release_artifacts.py`, opt-in `-Prelease` profile, and manual `workflow_dispatch`-only `.github/workflows/release.yml` are complete for `io.github.z1010223zero-pixel:mcp-modern-boot35-starter:0.1.0`.
 
@@ -34,14 +34,15 @@ All checks below must pass cleanly on the exact release-candidate commit SHA (la
 
 ---
 
-## 3. Maven Central & Packaging Requirements (`PACKAGING READY — CENTRAL PORTAL AUTH TO CONFIRM`)
+## 3. Maven Central & Packaging Requirements
 
 - [x] **POM `groupId` Alignment**: Updated `<groupId>` to `io.github.z1010223zero-pixel` (matching GitHub repository owner) across `starter/mcp-modern-boot35-starter/pom.xml` and all consumer/demo/conformance POMs.
 - [ ] **Sonatype Central Portal Namespace Authorization**: Maintainer confirms `io.github.z1010223zero-pixel` is verified and authorized in Sonatype Central Portal before running Maven Central staging upload.
 - [x] **Open-Source License**: Added repository root `LICENSE` (Apache License, Version 2.0), declared `<licenses>` in `starter/mcp-modern-boot35-starter/pom.xml`, and embedded `META-INF/LICENSE` inside all 3 JARs (`.jar`, `-sources.jar`, `-javadoc.jar`).
 - [x] **Complete POM Metadata**: Populated `<url>`, `<developers>` (public GitHub identity only — no private contact details), and `<scm>` in `starter/mcp-modern-boot35-starter/pom.xml`.
 - [x] **Sources & Javadoc Artifacts**: Configured `maven-source-plugin` (`jar-no-fork`) and `maven-javadoc-plugin` (`failOnError=true`, `source=17`, `doclint=all,-missing`) in `starter/mcp-modern-boot35-starter/pom.xml` and verified non-empty `-sources.jar` and `-javadoc.jar` generation (asserted in CI).
-- [x] **Manual Signing & Publishing Profile**: Added opt-in `-Prelease` profile (`maven-gpg-plugin:3.2.7` + `central-publishing-maven-plugin:0.7.0` with `publishingServerId=central`, `autoPublish=false`). No private keys or tokens are stored in the repository.
+- [x] **Manual Signing & Publishing Profile**: Added opt-in `-Prelease` profile (`maven-gpg-plugin:3.2.7` + `central-publishing-maven-plugin:0.12.0` with `publishingServerId=central`, `autoPublish=false`). No private keys or tokens are stored in the repository.
+  - During the `0.1.0` upload, plugin `0.7.0` threw Jackson’s `UnrecognizedPropertyException` on the `warnings` field while polling Central. The upgrade to `0.12.0` fixes that polling failure.
 - [x] **Release Version & Changelog**: Bumped `0.1.0-SNAPSHOT` to `0.1.0` across Starter and dependent modules, and added `CHANGELOG.md`.
 
 ---
@@ -67,6 +68,8 @@ All checks below must pass cleanly on the exact release-candidate commit SHA (la
 ---
 
 ## 6. Manual Publishing Runbook (`0.1.0` — Single-Build Artifact Continuity)
+
+Version `0.1.0` is a historical example. For a new release, update the version throughout before running these steps.
 
 Never run a second `clean` between verification and `deploy`. Both options below sign and publish the **exact** JARs verified by `scripts/verify_release_artifacts.py` and the official conformance receipt.
 
