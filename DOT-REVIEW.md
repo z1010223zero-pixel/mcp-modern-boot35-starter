@@ -365,3 +365,23 @@ Reviewed main `4021004fa341ad9792714c02901b6e5cbbd9d5be` (unchanged). Public [ma
 - **DOT-023 P1 — OPEN**: the optional deploy branch still re-enters Maven's package lifecycle (`release.yml` lines 140–170); no final signed-bundle identity check or replacement-negative test was exercised. Do not treat a successful draft run as verification of Central staging continuity.
 - **DOT-024 P2 — OPEN**: the version/confirmation guard and draft `--target` are unchanged (lines 33–55, 120–138); no independent approved-commit/signed-tag binding or wrong-target negative was exercised.
 - DOT-001–022 and Issues #1–3 retain their previously verified limited scopes. No new code, consumer execution by the reviewer, signing, upload, publication, or full-protocol conformance is asserted by this review.
+
+
+## Audit 033 — 2026-12-31: published v0.1.0 byte continuity and Central polling failure
+
+Reviewed main `4021004fa341ad9792714c02901b6e5cbbd9d5be`. [GitHub v0.1.0](https://github.com/z1010223zero-pixel/mcp-modern-boot35-starter/releases/tag/v0.1.0) is published, and its lightweight tag points directly to that commit. The [release workflow 52932057609](https://github.com/z1010223zero-pixel/mcp-modern-boot35-starter/actions/runs/52932057609) job `163877072641` reports 74/74 Java tests and 24/24 tools-focused conformance (80/0/0/5/1). It created the draft and successfully uploaded the Central bundle; plugin 0.7.0 then failed while parsing the status response's `warnings` field. Do not interpret the workflow failure as an unsuccessful upload or blindly resubmit. [Sonatype plugin release notes](https://central.sonatype.org/publish/publish-portal-maven/#release-notes) document added warnings support in 0.11.0 and offline bundle creation with `skipUpload` in 0.12.0.
+
+Independent read-only verification: downloaded all seven public GitHub release assets and directly downloaded the four artifact payloads from `https://repo.maven.apache.org/maven2/io/github/z1010223zero-pixel/mcp-modern-boot35-starter/0.1.0/`. All four payloads from both sources match the previously independently inspected CI artifact, the GitHub asset digests and manifest, and Central SHA-256 sidecars. Central returned HTTP 200 for all four signature sidecars (presence/format, not trusted-key cryptographic verification).
+
+| Artifact | Bytes | SHA-256 |
+|---|---:|---|
+| main JAR | 54014 | `fc8db6b5df62ba2d572eca94485178fa096077d43b692b1cbcb30bea3a8717c0` |
+| sources JAR | 32959 | `a04744fe2d3e097ea10239befb19e3fe6fc05ecdc10761d411ac0d8802e841ca` |
+| javadoc JAR | 190130 | `b50901a42df25c6b86bb2381b9fdf11145430b9bd6e5a0542991540bd5150807` |
+| POM | 8418 | `591b9b1dce0a2e0df57423b181d097492e8345a7f8eb05bd70ab054cd5ba1c9f` |
+
+Actual published receipt: verdict PASS, 24 expected/verified, zero nonzero runner exits, no errors, totals 80/0/0/5/1, exact main digest above. GitHub and Central **v0.1.0 payload identity is VERIFIED**. This is raw public HTTP byte verification, not a Maven dependency resolution/consumer run, trusted public-key verification, or a Portal-state attestation.
+
+- **DOT-023 P1 — OPEN for the repeatable release workflow**: the deploy branch actually re-entered package lifecycle, including rebuilding the javadoc JAR, before signing and uploading. No pre-upload final four-payload comparison was enforced. The actual published 0.1.0 payloads match; no mismatched publication was observed. Preserve the current release; use an offline sealed bundle and explicit digest guard, replacement-negative test and same-deployment verification for future releases. Check public Central dependency resolution from a fresh isolated local repository before asserting consumer acceptance.
+- **DOT-024 P2 — OPEN**: the actual lightweight tag targets the reviewed commit, but does not prove a signed annotated tag or automatic binding to an independently approved commit. Add the explicit guard and failure tests for future releases. Do not rewrite an existing published tag merely to satisfy this gate.
+- Release notes still cite older RC acceptance identifiers; use the current public workflow/receipt in any description of this exact release. DOT-001–022 and Issues #1–3 retain their prior scopes. No publication, signing, deployment retry or code execution by the reviewer.
