@@ -91,6 +91,7 @@ Known caveats & verified incompatibilities:
 
 ## Docs & Governance
 
+- [Troubleshooting migration, HMAC rotation, SSE shutdown and Central publishing](docs/TROUBLESHOOTING.md)
 - [Architecture & Technical Choices](docs/ARCHITECTURE.md)
 - [Roadmap](docs/ROADMAP.md)
 - [Acceptance Criteria](docs/ACCEPTANCE_CRITERIA.md)

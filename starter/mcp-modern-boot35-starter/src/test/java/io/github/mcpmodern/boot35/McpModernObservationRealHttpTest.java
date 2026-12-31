@@ -24,6 +24,8 @@ import org.springframework.boot.builder.SpringApplicationBuilder;
 import org.springframework.boot.web.servlet.FilterRegistrationBean;
 import org.springframework.boot.web.servlet.ServletRegistrationBean;
 import org.springframework.boot.web.servlet.context.ServletWebServerApplicationContext;
+import org.springframework.mock.web.MockHttpServletRequest;
+import org.springframework.mock.web.MockHttpServletResponse;
 import org.springframework.context.ConfigurableApplicationContext;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -54,6 +56,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 /**
  * Real embedded Tomcat 10.1.55 + JDK HttpClient integration tests for optional Micrometer Observation:
@@ -559,6 +562,14 @@ class McpModernObservationRealHttpTest {
     }
 
     private static void assertZeroSensitiveDataLeakage(RecordedObservation obs, String... syntheticMarkers) {
+        if (McpModernObservationFilter.OBSERVATION_NAME.equals(obs.name())) {
+            assertThat(obs.lowCardinalityTags()).containsOnlyKeys(
+                "http.method", "mcp.method", "mcp.protocol.version", "http.status", "outcome");
+        } else {
+            assertThat(obs.name()).isEqualTo(McpModernToolObservationCustomizer.OBSERVATION_NAME);
+            assertThat(obs.lowCardinalityTags()).containsOnlyKeys(
+                "mcp.tool.name", "mcp.tool.mode", "mcp.tool.outcome");
+        }
         assertThat(obs.highCardinalityTags()).isEmpty();
         assertThat(obs.contextualName()).isNull();
         if (obs.error() != null) {
@@ -574,6 +585,35 @@ class McpModernObservationRealHttpTest {
             assertThat(obs.allKeyValues().toString()).doesNotContain(marker);
             assertThat(obs.fullContextSnapshot()).doesNotContain(marker);
         }
+    }
+
+    @Test
+    void requestFailuresCollapseDistinctCredentialsAndExceptionDetailsToOneTagSet() {
+        var handler = new RecordingObservationHandler();
+        var registry = ObservationRegistry.create();
+        registry.observationConfig().observationHandler(handler);
+        var filter = new McpModernObservationAutoConfiguration()
+            .mcpModernObservationFilterRegistration(new McpModernServerProperties(), registry).getFilter();
+        for (int i = 0; i < 16; i++) {
+            String token = "synthetic-token-" + i;
+            String password = "synthetic-password-" + i;
+            var request = new MockHttpServletRequest("CUSTOM" + i, "/mcp");
+            request.addHeader("Authorization", "Bearer " + token);
+            request.addHeader("Mcp-Method", "unknown/" + token);
+            request.addHeader("MCP-Protocol-Version", "version-" + i);
+            var failure = new ServletException("authentication failed for " + token,
+                new IllegalArgumentException("password=" + password));
+            assertThatThrownBy(() -> filter.doFilter(request, new MockHttpServletResponse(),
+                (req, res) -> { throw failure; })).isSameAs(failure);
+            assertThat(handler.completed).hasSize(i + 1);
+            var obs = handler.completed.get(i);
+            assertZeroSensitiveDataLeakage(obs, token, password, "authentication failed", "Bearer ");
+            assertThat(obs.error()).hasMessage("request_processing_exception");
+            assertThat(obs.lowCardinalityTags()).isEqualTo(Map.of(
+                "http.method", "other", "mcp.method", "unknown", "mcp.protocol.version", "other",
+                "http.status", "500", "outcome", "SERVER_ERROR"));
+        }
+        assertThat(handler.activeCount.get()).isZero();
     }
 
     private static HttpResponse<String> postMcp(
