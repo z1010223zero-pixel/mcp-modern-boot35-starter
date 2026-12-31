@@ -356,3 +356,12 @@ M1 独立制品接入及两项原缺陷实质闭合；新增队列 P2 与上述�
 - **DOT-023 · P1 · OPEN（发布字节连续性）**：release.yml:75,100–118先构建复验，126–138可生成附同批制品的草稿；169–170随后执行第二次Maven deploy，即使无clean仍经过package/verify/install，POM149–175绑定source/Javadoc，189–209签名上传，不能仅凭无clean保证最终POM和三JAR字节与先前制品相同。RELEASE_CHECKLIST:69–72,85–99本地路径同样重入生命周期且未将conformance回执纳入。建议一次固定构建后封存POM+三JAR，用同一main JAR执行消费者及conformance，直接签名封存四件，验证签名和全部摘要后在明确批准下上传同一不可变bundle（避免第二次构建），保留上传回执；对替换任意一个JAR/POM的合成负例必须在外部写前失败。verify_release_artifacts.py:189–193,217–237是字段/主JAR摘要比较，非完整签名、发布或出处证明。未观察实际错包，手工发布尚未运行。
 - **DOT-024 · P2 · OPEN（发布批准与标签绑定）**：RELEASE_CHECKLIST:61–65要求维护者确认精确版本与签名标签；release.yml:33–55仅验证确认词/POM版本，126–130指定草稿目标但未独立验证已审批的完整commit及已存在签名tag的peeled target。建议在任何草稿或staging写入前固定已审批的完整commit及标签的实际指向、签名、候选摘要；同version不同commit/已有错误tag负例应拒绝且零外部副作用。当前公开workflow_dispatch=0、v0.1.0 tag未出现、releases为空；没有观察标签冲突或发布事件。
 - DOT001–022原限定VERIFIED、#1–3 CLOSED；工具型24场景不是全量37/13认证。候选归档验证进展明确，但DOT023/024仍待修，未批准发布。Central namespace、签名、上传/公共消费者实际回执待验；本轮仅更新独立审计文档，不新增Issue、不改main/权限、不触发CI/发布。
+
+
+## Audit 032 — 2026-12-31: manual-release draft-only workflow
+
+Reviewed main `4021004fa341ad9792714c02901b6e5cbbd9d5be` (unchanged). Public [manual workflow run 52929273956](https://github.com/z1010223zero-pixel/mcp-modern-boot35-starter/actions/runs/52929273956), job `163867849983`, completed successfully. Log reports 74 Java tests (41+5+5+14+9, no failure/error/skip), BOM checks, artifact verification, and official tools-focused conformance 24/24 (80 passed, 0 failed, 0 warnings, 5 skipped, 1 info; VERIFY_RC=0). The second artifact verification reports `conformance_receipt_verified=True`. The draft-creation step succeeded; the optional signing/Central staging step was skipped. This is evidence of a draft-only workflow, not of a signed or published package, a Central upload, or an independently resolved public Maven dependency.
+
+- **DOT-023 P1 — OPEN**: the optional deploy branch still re-enters Maven's package lifecycle (`release.yml` lines 140–170); no final signed-bundle identity check or replacement-negative test was exercised. Do not treat a successful draft run as verification of Central staging continuity.
+- **DOT-024 P2 — OPEN**: the version/confirmation guard and draft `--target` are unchanged (lines 33–55, 120–138); no independent approved-commit/signed-tag binding or wrong-target negative was exercised.
+- DOT-001–022 and Issues #1–3 retain their previously verified limited scopes. No new code, consumer execution by the reviewer, signing, upload, publication, or full-protocol conformance is asserted by this review.
