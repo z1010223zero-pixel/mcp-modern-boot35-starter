@@ -103,7 +103,7 @@ class RotatingRequestStateCodecTest {
         properties.getState().setVerificationHmacSecrets(null);
         assertThat(properties.getState().getVerificationHmacSecrets()).isEmpty();
         assertThat(new McpModernServerAutoConfiguration().mcpModernRequestStateCodec(properties))
-            .isInstanceOf(HmacRequestStateCodec.class);
+            .isInstanceOf(McpModernServerAutoConfiguration.TimeBoundHmacCodec.class);
 
         var old = key(OLD, ISSUED);
         assertThatNullPointerException().isThrownBy(() -> new RotatingRequestStateCodec(old, null));

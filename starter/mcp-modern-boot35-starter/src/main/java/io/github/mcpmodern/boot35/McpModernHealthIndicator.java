@@ -23,7 +23,8 @@ public final class McpModernHealthIndicator implements HealthIndicator {
         this.guard = guard;
         if (codec instanceof RotatingRequestStateCodec) {
             this.hmacMode = "ROTATING";
-        } else if (codec instanceof HmacRequestStateCodec) {
+        } else if (codec instanceof HmacRequestStateCodec
+                || codec instanceof McpModernServerAutoConfiguration.TimeBoundHmacCodec) {
             String primary = state.getHmacSecret();
             this.hmacMode = state.isAllowEphemeralKey() && (primary == null || primary.isBlank())
                 ? "EPHEMERAL_DEV" : "SINGLE_KEY";

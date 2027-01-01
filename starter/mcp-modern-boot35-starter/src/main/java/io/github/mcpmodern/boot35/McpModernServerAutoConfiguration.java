@@ -31,10 +31,13 @@ import org.springframework.context.SmartLifecycle;
 import org.springframework.context.annotation.Bean;
 import org.springframework.http.MediaType;
 
+import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.security.SecureRandom;
+import java.time.Clock;
 import java.time.Duration;
 import java.util.ArrayList;
+import java.util.Base64;
 import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -91,6 +94,10 @@ public class McpModernServerAutoConfiguration {
     @Bean
     @ConditionalOnMissingBean
     public RequestStateCodec mcpModernRequestStateCodec(McpModernServerProperties properties) {
+        return requestStateCodec(properties, Clock.systemUTC());
+    }
+
+    static RequestStateCodec requestStateCodec(McpModernServerProperties properties, Clock clock) {
         McpModernServerProperties.State stateProps = properties.getState();
         String secret = stateProps.getHmacSecret();
         List<String> verificationSecrets = stateProps.getVerificationHmacSecrets();
@@ -120,7 +127,7 @@ public class McpModernServerAutoConfiguration {
                     + "mcp.modern.server.state.allow-ephemeral-key=true for local development only.");
         }
 
-        RequestStateCodec primaryCodec = buildHmacCodec(keyBytes, stateProps.getTtl());
+        RequestStateCodec primaryCodec = buildHmacCodec(keyBytes, stateProps.getTtl(), clock);
         if (verificationSecrets.isEmpty()) {
             return primaryCodec;
         }
@@ -138,20 +145,50 @@ public class McpModernServerAutoConfiguration {
                     "mcp.modern.server.state.verification-hmac-secrets[" + i + "] must be at least "
                         + MIN_HMAC_KEY_BYTES + " UTF-8 bytes (found " + verifyBytes.length + ")");
             }
-            additionalCodecs.add(buildHmacCodec(verifyBytes, stateProps.getTtl()));
+            additionalCodecs.add(buildHmacCodec(verifyBytes, stateProps.getTtl(), clock));
         }
         return new RotatingRequestStateCodec(primaryCodec, additionalCodecs);
     }
 
-    private static RequestStateCodec buildHmacCodec(byte[] keyBytes, Duration ttl) {
-        return HmacRequestStateCodec.builder()
+    private static RequestStateCodec buildHmacCodec(byte[] keyBytes, Duration ttl, Clock clock) {
+        var delegate = HmacRequestStateCodec.builder()
             .key(keyBytes)
+            .clock(clock)
             .ttl(ttl)
             .principalExtractor(ctx -> {
                 Object principal = ctx.get(McpModernSecurityContextSupport.PRINCIPAL_KEY);
                 return principal != null ? String.valueOf(principal) : null;
             })
             .build();
+        return new TimeBoundHmacCodec(delegate, ttl.toMillis(), clock);
+    }
+
+    // SDK 2.2.1 signs exp but has no issuedAt. With a shared TTL, issuedAt = exp - ttl.
+    record TimeBoundHmacCodec(HmacRequestStateCodec delegate, long ttlMillis, Clock clock)
+            implements RequestStateCodec {
+        private static final ObjectMapper JSON = new ObjectMapper();
+
+        @Override
+        public String seal(McpRequestContext context, String state) {
+            return delegate.seal(context, state);
+        }
+
+        @Override
+        public String open(McpRequestContext context, String token) {
+            String state = delegate.open(context, token);
+            if (state == null) {
+                return null;
+            }
+            // Inspect only authenticated payloads. The SDK already enforces inclusive expiry.
+            try {
+                byte[] payload = Base64.getUrlDecoder().decode(token.substring(0, token.indexOf('.')));
+                var expiry = JSON.readTree(payload).path("exp");
+                return expiry.isIntegralNumber() && expiry.canConvertToLong()
+                    && expiry.longValue() <= Math.addExact(clock.millis(), ttlMillis) ? state : null;
+            } catch (IOException | IllegalArgumentException | ArithmeticException invalid) {
+                return null;
+            }
+        }
     }
 
     @Bean
