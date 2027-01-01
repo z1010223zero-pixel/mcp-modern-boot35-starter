@@ -88,12 +88,14 @@ public class OrderMcpConfig {
         McpSchema.Tool tool = McpSchema.Tool.builder(
                 "stream_order_export",
                 jsonMapper,
-                "{\"type\":\"object\",\"properties\":{\"batchId\":{\"type\":\"string\"}},\"required\":[\"batchId\"]}")
+                """
+                {"type":"object","properties":{"batchId":{"type":"string","pattern":"\\\\S"}},"required":["batchId"]}
+                """)
             .description("Stream multi-step order export progress notifications over SSE.")
             .build();
 
         return McpSyncTool.of(tool, (ctx, req) -> {
-            String batchId = req.arguments() != null ? String.valueOf(req.arguments().get("batchId")) : "default";
+            String batchId = (String) req.arguments().get("batchId");
             String principal = String.valueOf(ctx.transportContext().get("principal"));
             int totalOrders;
             try {

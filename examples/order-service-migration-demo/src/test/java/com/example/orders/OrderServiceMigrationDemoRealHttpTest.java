@@ -143,6 +143,27 @@ class OrderServiceMigrationDemoRealHttpTest {
     }
 
     @Test
+    void externalBindRejectsDevelopmentKeysAndShortExplicitSecrets() throws Exception {
+        assertThatThrownBy(() -> OrderDemoStartupGuard.validateBindAndCredentialBoundary(
+            InetAddress.getByName("192.0.2.1"), false, true))
+            .isInstanceOf(IllegalStateException.class)
+            .hasMessageContaining("allow-ephemeral-key=true on a non-loopback address");
+
+        // With both demo flags off, the starter still enforces the UTF-8 byte minimum.
+        String shortSecret = "a".repeat(29) + "é";
+        assertThatThrownBy(() -> new SpringApplicationBuilder(OrderMigrationDemoApplication.class)
+            .run("--server.port=0", "--server.address=0.0.0.0",
+                "--spring.datasource.url=jdbc:h2:mem:ordersshortkey",
+                "--demo.security.allow-in-memory-users=false",
+                "--mcp.modern.server.state.allow-ephemeral-key=false",
+                "--mcp.modern.server.state.hmac-secret=" + shortSecret)
+            .close())
+            .hasRootCauseInstanceOf(IllegalStateException.class)
+            .rootCause().hasMessageContaining("hmac-secret must be at least 32 UTF-8 bytes (found 31)")
+            .hasMessageNotContaining(shortSecret);
+    }
+
+    @Test
     void healthRequiresAuthenticationAndHidesDetailsByDefault() throws Exception {
         var uri = URI.create(baseUrl() + "/actuator/health");
         var request = HttpRequest.newBuilder(uri).timeout(Duration.ofSeconds(5));
@@ -155,12 +176,13 @@ class OrderServiceMigrationDemoRealHttpTest {
 
     @Test
     void detailedHealthReportsFourToolsWithoutExposingConfiguredKey() throws Exception {
-        String secret = "order-demo-test-primary-0123456789-abcdef";
+        String secret = "a".repeat(30) + "é"; // Exactly 32 UTF-8 bytes on loopback.
         try (var context = (ServletWebServerApplicationContext)
                 new SpringApplicationBuilder(OrderMigrationDemoApplication.class).run(
                     "--server.port=0", "--server.address=127.0.0.1",
                     "--spring.datasource.url=jdbc:h2:mem:ordershealth",
                     "--management.endpoint.health.show-details=always",
+                    "--mcp.modern.server.state.allow-ephemeral-key=false",
                     "--mcp.modern.server.state.hmac-secret=" + secret)) {
             var uri = URI.create("http://127.0.0.1:" + context.getWebServer().getPort() + "/actuator/health");
             var response = HTTP.send(HttpRequest.newBuilder(uri)
@@ -330,6 +352,58 @@ class OrderServiceMigrationDemoRealHttpTest {
             .isEqualTo("export_done:batch=B-42,principal=operator,total_orders=2");
         assertThat(progressMessages)
             .containsExactly("collected-2-orders:B-42", "export-ready:B-42");
+    }
+
+    @Test
+    void analystCanExportButCannotReachWriteValidationOrInheritOperatorAccess() {
+        var operator = createSyncClient("operator", "operator-demo-pass");
+        var analyst = createSyncClient("analyst", "analyst-demo-pass");
+        assertThat(extractSingleText(operator.tool("audit_order_summary").arguments(Map.of()).call()))
+            .isEqualTo("audit_summary:principal=operator,total_orders=2");
+        assertToolError(analyst.tool("audit_order_summary").arguments(Map.of()).call(), "ACCESS_DENIED");
+        var exported = analyst.tool("stream_order_export").arguments(Map.of("batchId", "READ")).call();
+        assertThat(exported.isError()).isFalse();
+        assertThat(extractSingleText(exported)).isEqualTo("export_done:batch=READ,principal=analyst,total_orders=2");
+
+        Map<String, Object> invalid = Map.of("orderId", "ORD-ZERO", "customerCode", "CUST-X", "amountCents", 0);
+        assertToolError(analyst.tool("create_order").arguments(invalid).call(), "ACCESS_DENIED");
+        assertToolError(operator.tool("create_order").arguments(invalid).call(),
+            "BUSINESS_ERROR: amountCents must be positive");
+        assertThat(jdbcTemplate.queryForObject("SELECT COUNT(*) FROM orders WHERE order_id = 'ORD-ZERO'",
+            Integer.class)).isZero();
+    }
+
+    @Test
+    void blankOrderFieldsReturnAllowlistedErrorsWithoutWritingRows() {
+        var client = createSyncClient("operator", "operator-demo-pass");
+        assertToolError(client.tool("lookup_order").arguments(Map.of("orderId", "  ")).call(),
+            "BUSINESS_ERROR: orderId must not be blank");
+        assertToolError(client.tool("create_order").arguments(Map.of(
+            "orderId", " ", "customerCode", "CUST-X", "amountCents", 1)).call(),
+            "BUSINESS_ERROR: orderId must not be blank");
+        assertToolError(client.tool("create_order").arguments(Map.of(
+            "orderId", "ORD-BLANK", "customerCode", "  ", "amountCents", 1)).call(),
+            "BUSINESS_ERROR: customerCode must not be blank");
+        assertThat(jdbcTemplate.queryForObject("SELECT COUNT(*) FROM orders", Integer.class)).isEqualTo(2);
+    }
+
+    @Test
+    void invalidExportBatchIdsNeverStartProgress() {
+        var client = createSyncClient("analyst", "analyst-demo-pass");
+        for (var args : List.<Map<String, Object>>of(Map.of(), Map.of("batchId", 42), Map.of("batchId", " "))) {
+            List<String> progress = new CopyOnWriteArrayList<>();
+            var result = client.tool("stream_order_export").arguments(args)
+                .progress(p -> progress.add(p.message())).call();
+            assertThat(result.isError()).isTrue();
+            // The schema validator localizes its explanation.
+            assertThat(extractSingleText(result)).startsWith("Invalid arguments:").contains("batchId");
+            assertThat(progress).isEmpty();
+        }
+    }
+
+    private static void assertToolError(McpSchema.CallToolResult result, String message) {
+        assertThat(result.isError()).isTrue();
+        assertThat(extractSingleText(result)).isEqualTo(message);
     }
 
     @Test
