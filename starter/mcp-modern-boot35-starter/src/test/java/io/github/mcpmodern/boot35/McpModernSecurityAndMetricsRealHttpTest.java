@@ -16,6 +16,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.ai.tool.ToolCallbackProvider;
 import org.springframework.ai.tool.annotation.Tool;
 import org.springframework.ai.tool.method.MethodToolCallbackProvider;
+import org.springframework.boot.actuate.autoconfigure.observation.ObservationAutoConfiguration;
 import org.springframework.boot.autoconfigure.EnableAutoConfiguration;
 import org.springframework.boot.builder.SpringApplicationBuilder;
 import org.springframework.boot.web.servlet.context.ServletWebServerApplicationContext;
@@ -92,7 +93,8 @@ class McpModernSecurityAndMetricsRealHttpTest {
     }
 
     @Configuration
-    @EnableAutoConfiguration
+    // The fixture registers its own meter handler. Avoid recording each observation twice.
+    @EnableAutoConfiguration(exclude = ObservationAutoConfiguration.class)
     @EnableMethodSecurity
     static class Host {
         @Bean
