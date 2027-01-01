@@ -91,6 +91,7 @@ Known caveats & verified incompatibilities:
 
 ## Docs & Governance
 
+- [Enterprise migration guide for Spring AI 1.1.x and raw MCP SDK applications](docs/MIGRATION_GUIDE.md)
 - [Troubleshooting migration, HMAC rotation, SSE shutdown and Central publishing](docs/TROUBLESHOOTING.md)
 - [Architecture & Technical Choices](docs/ARCHITECTURE.md)
 - [Roadmap](docs/ROADMAP.md)
