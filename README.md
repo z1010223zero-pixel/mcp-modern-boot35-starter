@@ -89,6 +89,8 @@ ToolCallbackProvider orderTools(OrderService orders) {
 
 ## Before deploying
 
+Run the [production checklist](docs/PRODUCTION_CHECKLIST.md) on a staging replica before shifting traffic.
+
 - Your host owns HTTP authentication and authorization. Configure trusted hosts and origins alongside your listener and `SecurityFilterChain`.
 - Disable ephemeral keys and supply a shared random `mcp.modern.server.state.hmac-secret` of at least 32 UTF-8 bytes across nodes. **HMAC provides integrity, not encryption.** Keep secrets out of `requestState`.
 - Use `McpSyncStreamingGuard` for bounded work. Cancellation is cooperative. An SSE disconnect alone leaves the callback running.
