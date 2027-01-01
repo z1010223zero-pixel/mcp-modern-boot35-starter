@@ -170,7 +170,8 @@ public class McpModernObservationFilter implements Filter {
 
             @Override
             public void onStartAsync(AsyncEvent event) {
-                // Re-attach not needed; single MCP SSE async lifecycle
+                // Servlet listeners are scoped to one async cycle, even on the same request.
+                event.getAsyncContext().addListener(this);
             }
         });
     }
