@@ -242,7 +242,7 @@ class McpModernStarterMultiNodeAndShutdownRealHttpTest {
             .run(args.toArray(String[]::new));
     }
 
-    private static HttpResponse<String> postMcp(
+    static HttpResponse<String> postMcp(
             HttpClient http, int port, String userPass, String method, String toolName, String body) throws Exception {
         HttpRequest.Builder builder = HttpRequest.newBuilder()
             .uri(URI.create("http://127.0.0.1:" + port + "/mcp"))
@@ -268,7 +268,7 @@ class McpModernStarterMultiNodeAndShutdownRealHttpTest {
      * mapped by HttpServletMcpTransport to HTTP 400 application/json, correlated to the exact
      * integer request id, with no result field).
      */
-    private static void assertInvalidRequestStateRejection(
+    static void assertInvalidRequestStateRejection(
             ObjectMapper om, int statusCode, String contentType, String body, int expectedId) throws Exception {
         assertThat(statusCode)
             .as("Invalid requestState must return HTTP 400 (mapped from JSON-RPC -32602), not generic 5xx/other status")
