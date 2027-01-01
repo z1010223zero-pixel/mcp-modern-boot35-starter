@@ -32,7 +32,7 @@ Remove the incompatible legacy MCP server starter (Path B2 causes `NoClassDefFou
 <dependency>
     <groupId>io.github.z1010223zero-pixel</groupId>
     <artifactId>mcp-modern-boot35-starter</artifactId>
-    <version>0.1.0</version>
+    <version>0.2.0</version>
 </dependency>
 <dependency>
     <groupId>org.springframework.ai</groupId>

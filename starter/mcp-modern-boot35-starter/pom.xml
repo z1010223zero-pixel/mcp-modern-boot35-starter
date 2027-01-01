@@ -13,7 +13,7 @@
 
     <groupId>io.github.z1010223zero-pixel</groupId>
     <artifactId>mcp-modern-boot35-starter</artifactId>
-    <version>0.1.0</version>
+    <version>0.2.0</version>
     <name>MCP Modern (2026-07-28) Spring Boot 3.5 Starter</name>
     <description>Spring Boot 3.5.x + Java 17+ auto-configuration starter for stateless MCP 2026-07-28 without overriding Boot 3.5 BOM.</description>
     <url>https://github.com/z1010223zero-pixel/mcp-modern-boot35-starter</url>

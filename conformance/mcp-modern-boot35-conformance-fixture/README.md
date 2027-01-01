@@ -1,6 +1,6 @@
 # External Official MCP `2026-07-28` Conformance Fixture
 
-This loopback-only Spring Boot `3.5.16` harness runs `mcp-modern-boot35-starter` (`0.1.0`) against the official external **`@modelcontextprotocol/conformance@0.2.0`** test runner on the **`2026-07-28`** wire specification without overriding any Spring Boot `3.5.16` parent BOM core versions.
+This loopback-only Spring Boot `3.5.16` harness runs `mcp-modern-boot35-starter` (`0.2.0`) against the official external **`@modelcontextprotocol/conformance@0.2.0`** test runner on the **`2026-07-28`** wire specification without overriding any Spring Boot `3.5.16` parent BOM core versions.
 
 ## Safety & Receipt Integrity (`DOT-019`, `DOT-020`)
 - Bound strictly to `127.0.0.1` (`server.address: 127.0.0.1`) and enforced at startup by `ConformanceFixtureApplication.LoopbackOnlyGuard` (fails fast with `IllegalStateException` if configured to wildcard or non-loopback).
