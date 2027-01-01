@@ -468,3 +468,12 @@ DOT023 P1、DOT024 P2 OPEN不变，发布工作流未改；DOT001–022限定VER
 - **DOT-027 P2 OPEN — host root servlet mapping contract.** McpModernServerProperties:39–47 保留根路径并将重复斜线归一，AutoConfiguration:350–359 直接把该值作为Servlet映射；根路径映射具有容器默认映射语义，不等价只匹配根请求。在正常Spring MVC宿主默认业务Servlet映射相同的情况下，应明确拒绝冲突或设计并验证真正的根路径路由。EdgeTest配置断言与非根路径注册/请求测试并非实际共存证据。以真实嵌入式Boot/Tomcat同时验证MCP请求、宿主控制器和无关404，保留默认与自定义子路径正控。非默认配置的既有残余风险，未实际运行该冲突反例，不断言哪个映射先胜或生产中断。
 
 DOT025 P2 REOPENED 保持：同0.2.0 GAV的本轮生产字节前缀29ef0978f05655a5不同于已发布cfbf7f3fef25ef68，不是公共制品被覆盖；下一开发版需新SNAPSHOT/隔离、空缓存公开消费者验收。DOT023 P1、DOT024/026 P2 OPEN原门槛未改；DOT001–022限定VERIFIED，#1–3 CLOSED。仅维护审计文档，未运行源码、触发CI、修改main/Issue/release。
+
+
+## 审核记录 040 · 2027-01-01（UTC+8） — Lifecycle and demo boundary matrix
+
+审核对象：main `4798f4160e57ecb5355c76c8603a0a38b300aac3`（相对039向前2、落后0，4文件）。独立模型 GPT-6.2 Astra Ultra。[CI 53153577221/job164598038849](https://github.com/z1010223zero-pixel/mcp-modern-boot35-starter/actions/runs/53153577221/job/164598038849) Temurin17，145/145（14+9+106+5+11），零失败/错误/跳过，新增LifecycleAndHealthEdgeRealHttpTest 4/4、OrderServiceMigrationDemoRealHttpTest新增4/4。Python harness11/11，固定官方24/24、80 SUCCESS/0 FAILURE/0 WARNING/5 SKIPPED/1 INFO、receipt_verified=True；构建0.2.0 JAR SHA256前缀381344f0ab923554。artifacts18407701769/28883B SHA256 f6a6173c79ac935ffd4230f4ec203dccfd66752700123de5ce9db8ac7c1a7969，18406868345/284720B SHA256 330b4d4de72517829bf3b2b08f55efde63e90ad6b13da4007177e4b37c98b7c9（metadata/log，未解包）。两已发布tag/资产摘要不变。
+
+- AutoConfiguration:368–387 采用NEW→RUNNING→CLOSED原子状态，避免不可重开transport被标记可用。LifecycleAndHealthEdgeRealHttpTest:114–138 实际HTTP两配置模式验证空工具列表200、重复顺序stop与回调、stop后再次start不可恢复、tools/list 503且健康OUT_OF_SERVICE。限定通过：需要新应用上下文才能重新开启，未覆盖任意并发启停、在途请求排空/不合作任务停止或异常关闭回调。过期状态对照与guard终止后的健康变化、合成错误映射/有序customizer及健康字段检查亦通过固定测试；自定义codec归属未改。
+- OrderMcpConfig:88–100加batchId schema约束；OrderServiceMigrationDemoRealHttpTest:358–401 实际HTTP/SDK验证分析员允许导出、无写权限、业务字段错误的权限优先和数据库不增行，缺失、数字、纯空格batchId均工具错误且无进度事件。新增配置边界及UTF-8长度正负控、健康字段有限保密检查通过；不等价于所有Unicode输入或生产认证上线。
+- DOT023 P1、DOT024/026/027 P2 OPEN均维持（发布封存/批准SHA、自定义codec归属、宿主根映射均未修改）。DOT025 P2 REOPENED：生产变更仍为0.2.0，同GAV JAR前缀381344f0ab923554与已发布cfbf7f3fef25ef68不一致，尚需新SNAPSHOT/隔离与独立公开消费者验收，并非已发布制品被覆盖。DOT001–022仍限定VERIFIED、#1–3 CLOSED。本轮无新确定P1/P2。仅更新审计文档，未执行项目、触发CI、改main/Issue/release。
