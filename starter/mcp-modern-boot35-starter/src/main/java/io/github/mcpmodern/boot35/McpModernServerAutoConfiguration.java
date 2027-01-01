@@ -44,7 +44,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
-import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicReference;
 
 /**
  * Spring Boot 3.5.x auto-configuration for stateless MCP 2026-07-28 ("Modern") server support.
@@ -365,16 +365,18 @@ public class McpModernServerAutoConfiguration {
     public SmartLifecycle mcpModernTransportLifecycle(
             HttpServletMcpTransport transport,
             McpServer mcpServer) {
-        AtomicBoolean running = new AtomicBoolean(false);
+        // HttpServletMcpTransport.closeGracefully() is terminal. Only a new context can reopen it.
+        enum State { NEW, RUNNING, CLOSED }
+        var state = new AtomicReference<>(State.NEW);
         return new SmartLifecycle() {
             @Override
             public void start() {
-                running.set(true);
+                state.compareAndSet(State.NEW, State.RUNNING);
             }
 
             @Override
             public void stop() {
-                if (running.compareAndSet(true, false)) {
+                if (state.compareAndSet(State.RUNNING, State.CLOSED)) {
                     transport.closeGracefully();
                     mcpServer.closeGracefully();
                 }
@@ -382,7 +384,7 @@ public class McpModernServerAutoConfiguration {
 
             @Override
             public boolean isRunning() {
-                return running.get();
+                return state.get() == State.RUNNING;
             }
 
             @Override
