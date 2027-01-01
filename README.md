@@ -1,6 +1,6 @@
 # mcp-modern-boot35-starter
 
-Stateless **MCP `2026-07-28` ("Modern")** compatibility exploration and future Spring Boot Starter for **Spring Boot 3.5.x + Java 17+** enterprise applications.
+Stateless **MCP `2026-07-28` ("Modern")** Starter for **Spring Boot 3.5.x + Java 17+** enterprise applications.
 
 ## Problem Statement
 
@@ -8,7 +8,7 @@ Stateless **MCP `2026-07-28` ("Modern")** compatibility exploration and future S
 - In `spring-projects/spring-ai#6954`, Spring maintainers confirmed they do not plan to backport MCP `2026-07-28` support to Spring Boot `3.5.x` / Spring AI `1.1.x`.
 - While Spring Boot `3.5.x` OSS support ended on `2026-06-30` (`3.5.16` is the final OSS release), commercial support runs through `2032-06-30` and many production enterprise codebases cannot upgrade to Spring Boot 4.x / Spring Framework 7 / Jackson 3 immediately.
 
-This project investigates and (pending M0 Go/No-Go gates) builds a migration-friendly path so existing Spring Boot `3.5.x` / Java `17+` services can adopt stateless MCP `2026-07-28` without forcing a host framework upgrade.
+This project provides a migration-friendly path so existing Spring Boot `3.5.x` / Java `17+` services can adopt stateless MCP `2026-07-28` without forcing a host framework upgrade.
 
 ## Current Project Status (Honest Progress)
 
@@ -18,9 +18,21 @@ This project investigates and (pending M0 Go/No-Go gates) builds a migration-fri
 | **M0 Day 2 (`poc/host-b-spring-ai-11`)** | Spring Boot `3.5.16` + Spring AI `1.1.8` (`@Tool`/`ToolCallback`, `@Transactional`, `@PreAuthorize`) Path B1 bridge + `DOT-004`/`DOT-005`/Issue `#1` verified by Dot + complex `@ToolParam` schema parity + full-context duplicate provider startup test + reproducible Path B2 profile | **Path B1 verified (9/9 tests passed); Path B2 conflict reproducible via `-Plegacy-mcp-coexistence`** |
 | **M0 Day 3 (`HostADay3VerificationTest`)** | Explicit shared-key `HmacRequestStateCodec` security boundaries + real Tomcat `10.1.55` graceful & forced-timeout shutdown under active in-flight SSE (`DOT-006` verified by Dot) | **Implemented & verified in isolated sandbox (5/5 tests passed)** |
 | **M1 (Starter — `starter/mcp-modern-boot35-starter` & `starter/mcp-modern-boot35-consumer-smoke`)** | `io.github.z1010223zero-pixel:mcp-modern-boot35-starter:0.1.0` (Apache-2.0): `mcp.modern.server.*` auto-configuration + Spring Boot configuration metadata (`META-INF/spring-configuration-metadata.json`, 16 properties), fail-fast HMAC/duplicate-tool startup guards, 3-phase zero-downtime HMAC key rotation (`RotatingRequestStateCodec`, `mcp.modern.server.state.verification-hmac-secrets`), deterministic tool listing order, opt-in bounded `McpSyncStreamingGuard` (overload rejection, queued timeout reclamation & shutdown cancellation, single-sample `SecurityContext` snapshot & cleanup), `McpToolErrorMapper` SPI, opt-in Spring AI `1.1.8` `@Tool` bridge, optional Micrometer `Observation` integration (`McpModernObservationAutoConfiguration`, sanitized low-cardinality tags & error categories, async SSE & disconnect lifecycle), standalone consumer JAR smoke test without optional deps, `META-INF/LICENSE` in all 3 JARs (`.jar`/`-sources.jar`/`-javadoc.jar`), reproducible timestamps, opt-in `-Prelease` GPG/Central profile, and Starter-level multi-node MRTR + real container graceful shutdown tests | **Completed — `DOT-008`..`DOT-016`, `DOT-021`, `DOT-022` & Issues `#2`/`#3` all `VERIFIED`/`CLOSED` (`origin/dot-audit@3624f39`, CI `52635022537`, `41/41` Starter, `5/5` consumer smoke, `BOM_VERIFY_OK`)** |
-| **M2 (Conformance & Release)** | Starter-level internal MCP `2026-07-28` protocol integration & official `McpClient.sync` interop suite (`McpModernProtocolConformanceRealHttpTest` `4/4`, `DOT-017` `VERIFIED`), post-migration synthetic Spring Boot 3.5 demo (`examples/order-service-migration-demo` `5/5`, `BOM_VERIFY_OK`, `DOT-018` `VERIFIED`), official external `@modelcontextprotocol/conformance@0.2.0` harness (`conformance/run-official-conformance.sh` + `verify_conformance_results.py`, `24/24` core + MRTR `input-required-result-*` scenarios: `80` passed / `0` failed / `0` warnings / `5` skipped / `1` info, CI `52635022537` `success` + artifact `18193970093`), `scripts/verify_release_artifacts.py`, `LICENSE` (Apache-2.0), `CHANGELOG.md`, manual `.github/workflows/release.yml`, & single-build release runbook (`docs/RELEASE_CHECKLIST.md`) | **`0.1.0` Release Candidate verified — `DOT-001`..`DOT-022` & `#1`..`#3` all `VERIFIED`/`CLOSED` (`origin/dot-audit@3624f39`); awaiting maintainer Central Portal namespace confirmation & publishing credentials (see `docs/RELEASE_CHECKLIST.md`)** |
+| **M2 (Conformance & Release)** | Starter-level internal MCP `2026-07-28` protocol integration & official `McpClient.sync` interop suite (`McpModernProtocolConformanceRealHttpTest` `4/4`, `DOT-017` `VERIFIED`), post-migration synthetic Spring Boot 3.5 demo (`examples/order-service-migration-demo` `5/5`, `BOM_VERIFY_OK`, `DOT-018` `VERIFIED`), official external `@modelcontextprotocol/conformance@0.2.0` harness (`conformance/run-official-conformance.sh` + `verify_conformance_results.py`, `24/24` core + MRTR `input-required-result-*` scenarios: `80` passed / `0` failed / `0` warnings / `5` skipped / `1` info, CI `52635022537` `success` + artifact `18193970093`), `scripts/verify_release_artifacts.py`, `LICENSE` (Apache-2.0), `CHANGELOG.md`, manual `.github/workflows/release.yml`, & single-build release runbook (`docs/RELEASE_CHECKLIST.md`) | **`0.1.0` published on Maven Central — `DOT-001`..`DOT-022` & `#1`..`#3` all `VERIFIED`/`CLOSED` (`origin/dot-audit@3624f39`)** |
 
-> Note: `io.github.z1010223zero-pixel:mcp-modern-boot35-starter:0.1.0` is prepared as a release candidate (Apache-2.0, `-sources.jar`, `-javadoc.jar`, opt-in `-Prelease` signing/Central profile). No artifact has been uploaded to Maven Central or tagged `v0.1.0` yet (no local GPG key / Central Portal credentials configured in this environment).
+## Maven dependency
+
+`io.github.z1010223zero-pixel:mcp-modern-boot35-starter:0.1.0` is published on [Maven Central](https://central.sonatype.com/artifact/io.github.z1010223zero-pixel/mcp-modern-boot35-starter/0.1.0). See the [GitHub release](https://github.com/z1010223zero-pixel/mcp-modern-boot35-starter/releases/tag/v0.1.0) for release notes and downloads.
+
+```xml
+<dependency>
+    <groupId>io.github.z1010223zero-pixel</groupId>
+    <artifactId>mcp-modern-boot35-starter</artifactId>
+    <version>0.1.0</version>
+</dependency>
+```
+
+The SHA-256 of [`mcp-modern-boot35-starter-0.1.0.jar`](https://repo1.maven.org/maven2/io/github/z1010223zero-pixel/mcp-modern-boot35-starter/0.1.0/mcp-modern-boot35-starter-0.1.0.jar) is `fc8db6b5df62ba2d572eca94485178fa096077d43b692b1cbcb30bea3a8717c0`.
 
 ## Verified Dependency Matrix (Zero Boot BOM Overrides)
 
