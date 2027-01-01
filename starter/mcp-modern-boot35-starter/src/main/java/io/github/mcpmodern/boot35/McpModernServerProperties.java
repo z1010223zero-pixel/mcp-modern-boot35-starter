@@ -37,7 +37,14 @@ public class McpModernServerProperties {
     }
 
     public void setEndpoint(String endpoint) {
-        this.endpoint = endpoint;
+        if (endpoint == null || endpoint.isBlank()) {
+            throw new IllegalArgumentException("mcp.modern.server.endpoint must not be blank");
+        }
+        String path = endpoint.strip().replaceAll("/+", "/");
+        if (!path.startsWith("/")) {
+            path = "/" + path;
+        }
+        this.endpoint = path.length() > 1 && path.endsWith("/") ? path.substring(0, path.length() - 1) : path;
     }
 
     public String getServerName() {

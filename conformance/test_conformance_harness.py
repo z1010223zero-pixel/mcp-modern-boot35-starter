@@ -500,5 +500,60 @@ class ConformanceHarnessSafetyAndReceiptTests(unittest.TestCase):
             self.assertIn("no required check contract defined", res_unknown.stderr)
 
 
+class ReceiptEdgeTests(unittest.TestCase):
+    def setUp(self) -> None:
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.run_dir = Path(tmp.name)
+        self.jar = self.run_dir / "starter.jar"
+        self.jar.write_bytes(b"synthetic starter")
+        self.checks = _valid_tools_list_checks()
+
+    def rejected(self, diagnostic, expected=("tools-list",)):
+        if __package__:
+            from . import verify_conformance_results as verifier
+        else:
+            import verify_conformance_results as verifier
+
+        _write_scenario(self.run_dir, "tools-list", self.checks)
+        ok, errors, receipt = verifier.verify_run(
+            self.run_dir, self.jar, "0.2.0", "2026-07-28", "edge",
+            list(expected), dict.fromkeys(expected, 0),
+        )
+        self.assertFalse(ok)
+        self.assertEqual(receipt["verdict"], "FAIL")
+        self.assertIn(diagnostic, "\n".join(errors))
+        self.assertEqual(receipt["errors"], errors)
+        return receipt
+
+    def test_tampered_success_cannot_replace_required_check(self):
+        self.checks[1]["id"] = "tools-list"
+        receipt = self.rejected("missing required passing check ID(s): tools-name-format")
+        self.assertEqual(receipt["totals"]["passed"], 4)
+
+    def test_malformed_status_returns_failed_receipt(self):
+        self.checks.append({"id": "extra", "status": ["SUCCESS"]})
+        self.rejected("unknown status")
+
+    def test_empty_scenario_selection_cannot_pass(self):
+        self.rejected("at least one expected scenario", ())
+
+    def test_missing_scenario_even_with_zero_exit_code(self):
+        receipt = self.rejected("[tools-call-image] missing scenario output directory",
+                                ("tools-list", "tools-call-image"))
+        self.assertEqual(receipt["verified_scenario_count"], 1)
+        self.assertEqual(receipt["scenarios"]["tools-call-image"]["verdict"], "FAIL")
+
+    def test_extra_warning_invalidates_complete_successes(self):
+        self.checks.append({"id": "extra", "status": "WARNING"})
+        receipt = self.rejected("1 warning check(s) not allowed")
+        self.assertEqual(receipt["totals"]["warnings"], 1)
+
+    def test_skip_allowlist_is_scenario_specific(self):
+        self.checks.append({"id": "sep-2575-server-sends-subscription-ack", "status": "SKIPPED"})
+        receipt = self.rejected("unexpected SKIPPED check ID(s): sep-2575-server-sends-subscription-ack")
+        self.assertEqual(receipt["totals"]["skipped"], 1)
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

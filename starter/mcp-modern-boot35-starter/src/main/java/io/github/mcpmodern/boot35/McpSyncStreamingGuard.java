@@ -80,9 +80,10 @@ public class McpSyncStreamingGuard implements DisposableBean {
         }
         this.maxConcurrency = maxConcurrency;
         this.maxQueueCapacity = maxQueueCapacity;
-        this.shutdownGracePeriod = shutdownGracePeriod != null && !shutdownGracePeriod.isNegative()
-            ? shutdownGracePeriod
-            : DEFAULT_SHUTDOWN_GRACE_PERIOD;
+        if (shutdownGracePeriod != null && shutdownGracePeriod.isNegative()) {
+            throw new IllegalArgumentException("mcp.modern.server.streaming.shutdown-grace-period must be >= 0");
+        }
+        this.shutdownGracePeriod = Objects.requireNonNullElse(shutdownGracePeriod, DEFAULT_SHUTDOWN_GRACE_PERIOD);
         this.errorMapper = Objects.requireNonNull(errorMapper, "errorMapper must not be null");
 
         BlockingQueue<Runnable> workQueue = maxQueueCapacity == 0
@@ -157,7 +158,7 @@ public class McpSyncStreamingGuard implements DisposableBean {
         }
 
         try {
-            return future.get(effectiveTimeout.toMillis(), TimeUnit.MILLISECONDS);
+            return future.get(TimeUnit.NANOSECONDS.convert(effectiveTimeout), TimeUnit.NANOSECONDS);
         } catch (TimeoutException ex) {
             future.cancel(true);
             removeQueuedTask(future);
@@ -225,7 +226,7 @@ public class McpSyncStreamingGuard implements DisposableBean {
             }
         }
         try {
-            executor.awaitTermination(shutdownGracePeriod.toMillis(), TimeUnit.MILLISECONDS);
+            executor.awaitTermination(TimeUnit.NANOSECONDS.convert(shutdownGracePeriod), TimeUnit.NANOSECONDS);
         } catch (InterruptedException ex) {
             Thread.currentThread().interrupt();
         }
