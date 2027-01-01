@@ -1,40 +1,101 @@
 # mcp-modern-boot35-starter
 
-Stateless **MCP `2026-07-28` ("Modern")** Starter for **Spring Boot 3.5.x + Java 17+** enterprise applications.
+[![Maven Central target 0.2.0](https://img.shields.io/badge/Maven_Central-0.2.0_candidate-orange)](https://central.sonatype.com/artifact/io.github.z1010223zero-pixel/mcp-modern-boot35-starter)
+[![GitHub Release](https://img.shields.io/github/v/release/z1010223zero-pixel/mcp-modern-boot35-starter)](https://github.com/z1010223zero-pixel/mcp-modern-boot35-starter/releases)
+[![CI](https://img.shields.io/github/actions/workflow/status/z1010223zero-pixel/mcp-modern-boot35-starter/m0-verify.yml?label=CI)](https://github.com/z1010223zero-pixel/mcp-modern-boot35-starter/actions/workflows/m0-verify.yml)
+![Java 17+](https://img.shields.io/badge/Java-17%2B-blue)
+![Spring Boot 3.5.x](https://img.shields.io/badge/Spring_Boot-3.5.x-6DB33F)
+![MCP 2026-07-28](https://img.shields.io/badge/MCP-2026--07--28-5755aa)
+[![Apache-2.0 License](https://img.shields.io/badge/License-Apache--2.0-blue)](LICENSE)
 
-## Problem Statement
+Expose Java methods as **stateless MCP tools at `POST /mcp`** in your Spring Boot 3.5 MVC service. Keep Boot’s managed dependencies and reuse your Spring AI tools, or start with a single Java bean.
 
-- Official Spring AI `2.1+` supports the stateless **MCP `2026-07-28`** specification (`protocol: MODERN`), but requires **Spring Boot 4.x**.
-- In `spring-projects/spring-ai#6954`, Spring maintainers confirmed they do not plan to backport MCP `2026-07-28` support to Spring Boot `3.5.x` / Spring AI `1.1.x`.
-- While Spring Boot `3.5.x` OSS support ended on `2026-06-30` (`3.5.16` is the final OSS release), commercial support runs through `2032-06-30` and many production enterprise codebases cannot upgrade to Spring Boot 4.x / Spring Framework 7 / Jackson 3 immediately.
+| Spring AI 1.1.x | Spring AI 2.1+ (Boot 4) | mcp-modern-boot35-starter |
+| --- | --- | --- |
+| Boot 3.5 with legacy MCP | Boot 4 with native Modern MCP | Boot 3.5 with Modern MCP |
+| No planned `2026-07-28` backport | Select `protocol: MODERN` | Use `McpSyncTool` or bridge Spring AI 1.1.8 `@Tool` methods |
 
-This project provides a migration-friendly path so existing Spring Boot `3.5.x` / Java `17+` services can adopt stateless MCP `2026-07-28` without forcing a host framework upgrade.
+## 60-second Quickstart
 
-## Current Project Status (Honest Progress)
-
-| Milestone | Scope | Status |
-| :--- | :--- | :--- |
-| **M0 Day 1 (`poc/host-a-vanilla`)** | Vanilla Spring Boot `3.5.16` + Java 17 + `mcp-core:2.2.1` + `mcp-json-jackson2:2.2.1` (no Boot BOM overrides); `DOT-001`/`DOT-002`/`DOT-003` verified by Dot + official `McpClient.sync` interop + 2-node HTTP MRTR continuation | **Implemented & verified in isolated sandbox (14/14 Host A tests passed; 13/13 verified in CI `52282819991`)** |
-| **M0 Day 2 (`poc/host-b-spring-ai-11`)** | Spring Boot `3.5.16` + Spring AI `1.1.8` (`@Tool`/`ToolCallback`, `@Transactional`, `@PreAuthorize`) Path B1 bridge + `DOT-004`/`DOT-005`/Issue `#1` verified by Dot + complex `@ToolParam` schema parity + full-context duplicate provider startup test + reproducible Path B2 profile | **Path B1 verified (9/9 tests passed); Path B2 conflict reproducible via `-Plegacy-mcp-coexistence`** |
-| **M0 Day 3 (`HostADay3VerificationTest`)** | Explicit shared-key `HmacRequestStateCodec` security boundaries + real Tomcat `10.1.55` graceful & forced-timeout shutdown under active in-flight SSE (`DOT-006` verified by Dot) | **Implemented & verified in isolated sandbox (5/5 tests passed)** |
-| **M1 (Starter — `starter/mcp-modern-boot35-starter` & `starter/mcp-modern-boot35-consumer-smoke`)** | `io.github.z1010223zero-pixel:mcp-modern-boot35-starter:0.1.0` (Apache-2.0): `mcp.modern.server.*` auto-configuration + Spring Boot configuration metadata (`META-INF/spring-configuration-metadata.json`, 16 properties), fail-fast HMAC/duplicate-tool startup guards, 3-phase zero-downtime HMAC key rotation (`RotatingRequestStateCodec`, `mcp.modern.server.state.verification-hmac-secrets`), deterministic tool listing order, opt-in bounded `McpSyncStreamingGuard` (overload rejection, queued timeout reclamation & shutdown cancellation, single-sample `SecurityContext` snapshot & cleanup), `McpToolErrorMapper` SPI, opt-in Spring AI `1.1.8` `@Tool` bridge, optional Micrometer `Observation` integration (`McpModernObservationAutoConfiguration`, sanitized low-cardinality tags & error categories, async SSE & disconnect lifecycle), standalone consumer JAR smoke test without optional deps, `META-INF/LICENSE` in all 3 JARs (`.jar`/`-sources.jar`/`-javadoc.jar`), reproducible timestamps, opt-in `-Prelease` GPG/Central profile, and Starter-level multi-node MRTR + real container graceful shutdown tests | **Completed — `DOT-008`..`DOT-016`, `DOT-021`, `DOT-022` & Issues `#2`/`#3` all `VERIFIED`/`CLOSED` (`origin/dot-audit@3624f39`, CI `52635022537`, `41/41` Starter, `5/5` consumer smoke, `BOM_VERIFY_OK`)** |
-| **M2 (Conformance & Release)** | Starter-level internal MCP `2026-07-28` protocol integration & official `McpClient.sync` interop suite (`McpModernProtocolConformanceRealHttpTest` `4/4`, `DOT-017` `VERIFIED`), post-migration synthetic Spring Boot 3.5 demo (`examples/order-service-migration-demo` `5/5`, `BOM_VERIFY_OK`, `DOT-018` `VERIFIED`), official external `@modelcontextprotocol/conformance@0.2.0` harness (`conformance/run-official-conformance.sh` + `verify_conformance_results.py`, `24/24` core + MRTR `input-required-result-*` scenarios: `80` passed / `0` failed / `0` warnings / `5` skipped / `1` info, CI `52635022537` `success` + artifact `18193970093`), `scripts/verify_release_artifacts.py`, `LICENSE` (Apache-2.0), `CHANGELOG.md`, manual `.github/workflows/release.yml`, & single-build release runbook (`docs/RELEASE_CHECKLIST.md`) | **`0.1.0` published on Maven Central — `DOT-001`..`DOT-022` & `#1`..`#3` all `VERIFIED`/`CLOSED` (`origin/dot-audit@3624f39`)** |
-
-## Maven dependency
-
-`io.github.z1010223zero-pixel:mcp-modern-boot35-starter:0.1.0` is published on [Maven Central](https://central.sonatype.com/artifact/io.github.z1010223zero-pixel/mcp-modern-boot35-starter/0.1.0). See the [GitHub release](https://github.com/z1010223zero-pixel/mcp-modern-boot35-starter/releases/tag/v0.1.0) for release notes and downloads.
+**1. Add the starter.** Until 0.2.0 is published, run `mvn -f starter/mcp-modern-boot35-starter/pom.xml -B install` from this checkout first. Add this dependency to your Java 17+ application.
 
 ```xml
 <dependency>
     <groupId>io.github.z1010223zero-pixel</groupId>
     <artifactId>mcp-modern-boot35-starter</artifactId>
-    <version>0.1.0</version>
+    <version>0.2.0</version>
 </dependency>
 ```
 
-The SHA-256 of [`mcp-modern-boot35-starter-0.1.0.jar`](https://repo1.maven.org/maven2/io/github/z1010223zero-pixel/mcp-modern-boot35-starter/0.1.0/mcp-modern-boot35-starter-0.1.0.jar) is `fc8db6b5df62ba2d572eca94485178fa096077d43b692b1cbcb30bea3a8717c0`.
+**2. Bind to loopback.** In `application.yml`, allow a temporary signing key for local development.
 
-## Actuator health (unreleased)
+```yaml
+server:
+  address: 127.0.0.1
+mcp:
+  modern:
+    server:
+      state:
+        allow-ephemeral-key: true
+```
+
+**3. Register a tool.** Add these imports and put the bean method in a Spring configuration class.
+
+```java
+import io.modelcontextprotocol.json.McpJsonMapper;
+import io.modelcontextprotocol.modern.McpSchema;
+import io.modelcontextprotocol.modern.server.McpSyncResponse;
+import io.modelcontextprotocol.modern.server.feature.McpSyncTool;
+import org.springframework.context.annotation.Bean;
+
+@Bean
+McpSyncTool hello(McpJsonMapper mapper) {
+    var tool = McpSchema.Tool.builder("hello", mapper, """
+        {"type":"object","properties":{}}
+        """).description("Say hello").build();
+    return McpSyncTool.of(tool, (ctx, req) -> McpSyncResponse.result(
+        McpSchema.CallToolResult.builder()
+            .addContent(McpSchema.TextContent.builder("Hello!").build())
+            .isError(false).build()));
+}
+```
+
+Start the app and point a `2026-07-28` client at `http://127.0.0.1:8080/mcp`. Run `tools/list`, then call `hello` with `{}`. Expect `Hello!`. See the [order service demo](examples/order-service-migration-demo/README.md) for authenticated curl requests and SSE progress.
+
+**4. Check health (optional).** Add `spring-boot-starter-actuator` to the host. With details visible, the `components.mcpModern` section of `GET /actuator/health` looks like this for one idle tool.
+
+```json
+{
+  "status": "UP",
+  "details": {
+    "protocol": "2026-07-28",
+    "toolCount": 1,
+    "hmacMode": "EPHEMERAL_DEV",
+    "streamingGuard": { "maxConcurrency": 16, "active": 0, "queued": 0 }
+  }
+}
+```
+
+## Already using Spring AI?
+
+Keep `spring-ai-model:1.1.8`, remove `spring-ai-starter-mcp-server-*` and set `mcp.modern.server.spring-ai.bridge-enabled=true`. The legacy server starter can fail at startup with `NoClassDefFoundError: JacksonMcpJsonMapper`. Reuse your existing `ToolCallbackProvider` or register the service containing your `@Tool` methods.
+
+```java
+@Bean
+ToolCallbackProvider orderTools(OrderService orders) {
+    return MethodToolCallbackProvider.builder().toolObjects(orders).build();
+}
+```
+
+## Before deploying
+
+- Your host owns HTTP authentication and authorization. Configure trusted hosts and origins alongside your listener and `SecurityFilterChain`.
+- Disable ephemeral keys and supply a shared random `mcp.modern.server.state.hmac-secret` of at least 32 UTF-8 bytes across nodes. **HMAC provides integrity, not encryption.** Keep secrets out of `requestState`.
+- Use `McpSyncStreamingGuard` for bounded work. Cancellation is cooperative. An SSE disconnect alone leaves the callback running.
+- This starter focuses on tools. The [official runner fixture](conformance/mcp-modern-boot35-conformance-fixture/README.md) documents the tested scenarios, skipped subscriptions and excluded non-tool features.
+
+<details>
+<summary>Actuator visibility, shutdown and custom codecs</summary>
 
 Add `org.springframework.boot:spring-boot-starter-actuator` to the host application to
 enable `McpModernHealthAutoConfiguration` and its `mcpModernHealthIndicator` bean.
@@ -49,25 +110,30 @@ or `EPHEMERAL_DEV`), and nested `streamingGuard` counters (`maxConcurrency`, `ac
 Custom repositories or codecs can leave the count or mode unavailable, in which case
 the field is omitted. No keys, hashes, or tool names are returned.
 
-## Verified Dependency Matrix (Zero Boot BOM Overrides)
+</details>
 
-Without overriding Spring Boot `3.5.16`'s parent BOM:
+<details>
+<summary>Migration incompatibility, SSE cancellation and HMAC test evidence</summary>
 
-- **JDK**: `17` (`OpenJDK 17.0.21.1` in isolated test environment)
-- **Spring Boot**: `3.5.16`
-- **Tomcat / Servlet**: `tomcat-embed-core:10.1.55` (Jakarta Servlet 6.0; `mcp-core:2.2.1` compiles against `provided` Servlet 6.1)
-- **Spring Framework / WebMVC / AOP / JDBC / TX**: `6.2.19`
-- **Spring Security**: `6.5.11`
-- **Project Reactor**: `reactor-core:3.7.19` (`reactor-bom:2024.0.18`; `mcp-core:2.2.1` declares `3.9.0`)
-- **Jackson 2**: `jackson-databind:2.21.4`, `jackson-annotations:2.21`
-- **JSpecify**: `1.0.0` (`mcp-core:2.2.1` declares `1.0.1`)
-- **MCP Java SDK**: `io.modelcontextprotocol.sdk:mcp-core:2.2.1` + `io.modelcontextprotocol.sdk:mcp-json-jackson2:2.2.1`
-- **JSON Schema Validator**: `com.networknt:json-schema-validator:2.0.8`
-- **Spring AI (Host B only)**: `org.springframework.ai:spring-ai-model:1.1.8` (`spring-ai-commons:1.1.8`), `h2:2.3.232`, `HikariCP:6.3.3`
+Known caveats & verified incompatibilities:
+1. **Path B2 incompatibility (Legacy Spring AI 1.1 MCP starter coexistence)**: Keeping `spring-ai-starter-mcp-server-webmvc:1.1.8` on the same classpath as `mcp-core:2.2.1` + `mcp-json-jackson2:2.2.1` fails at Spring context startup with `NoClassDefFoundError: io/modelcontextprotocol/json/jackson/JacksonMcpJsonMapper` (SDK `0.18.x` used package `io.modelcontextprotocol.json.jackson`, whereas SDK `2.2.1` moved the Jackson 2 binding to `io.modelcontextprotocol.json.jackson2`). Therefore, Path B1 (removing `spring-ai-starter-mcp-server-*` while keeping `spring-ai-model` and bridging `@Tool`/`ToolCallback`) is the supported migration route.
+2. **Sync streaming cancellation**: When an HTTP client disconnects mid-SSE stream, the server remains healthy for subsequent requests and bounded tasks exit cleanly, but the synchronous handler thread is not interrupted automatically by the SDK and logs `DefaultAsyncNotifier: Failed to emit notification ... FAIL_CANCELLED`. Use `McpSyncStreamingGuard` for bounded work and cooperative timeout cancellation. A disconnect alone does not cancel the callback.
+3. **HMAC signing != encryption**: Verified in `HostADay3VerificationTest` — `HmacRequestStateCodec` seals state with Base64URL-encoded plaintext payload + HMAC signature (tamper detection only; secrets must never be stored in `requestState`, and `open(...)` returns `null` on wrong key, tampering, principal/tenant mismatch, or TTL expiry).
 
-Full resolved dependency trees:
-- `poc/host-a-vanilla/dependency-tree.txt`
-- `poc/host-b-spring-ai-11/dependency-tree.txt`
+</details>
+
+## Docs & Governance
+
+- [Enterprise migration guide for Spring AI 1.1.x and raw MCP SDK applications](docs/MIGRATION_GUIDE.md)
+- [Troubleshooting migration, HMAC rotation, SSE shutdown and Central publishing](docs/TROUBLESHOOTING.md)
+- [Architecture & Technical Choices](docs/ARCHITECTURE.md)
+- [Roadmap](docs/ROADMAP.md)
+- [Acceptance Criteria](docs/ACCEPTANCE_CRITERIA.md)
+- [M0 Go / No-Go Evidence Summary](docs/M0_GO_NOGO_SUMMARY.md)
+- [Review Tracker](docs/REVIEW_TRACKER.md)
+- [Release Readiness Checklist](docs/RELEASE_CHECKLIST.md)
+- [Changelog](CHANGELOG.md)
+- [License (Apache-2.0)](LICENSE)
 
 ## Reproducible Verification
 
@@ -90,7 +156,69 @@ cd ../.. && bash conformance/run-official-conformance.sh
 
 GitHub Actions CI (`.github/workflows/m0-verify.yml`) runs all M0 and M1 checks (including the standalone packaged-JAR consumer smoke test) plus Spring Boot `3.5.16` BOM integrity assertions on every push to `main`.
 
-Historical 0.1.0 sandbox results (before the [unreleased changes](CHANGELOG.md#unreleased)):
+## Project history and verification evidence
+
+<details>
+<summary>Why Boot 3.5 and how the M0, M1 and M2 milestones were verified</summary>
+
+## Problem Statement
+
+- Official Spring AI `2.1+` supports the stateless **MCP `2026-07-28`** specification (`protocol: MODERN`), but requires **Spring Boot 4.x**.
+- In `spring-projects/spring-ai#6954`, Spring maintainers confirmed they do not plan to backport MCP `2026-07-28` support to Spring Boot `3.5.x` / Spring AI `1.1.x`.
+- While Spring Boot `3.5.x` OSS support ended on `2026-06-30` (`3.5.16` is the final OSS release), commercial support runs through `2032-06-30` and many production enterprise codebases cannot upgrade to Spring Boot 4.x / Spring Framework 7 / Jackson 3 immediately.
+
+This project provides a migration-friendly path so existing Spring Boot `3.5.x` / Java `17+` services can adopt stateless MCP `2026-07-28` without forcing a host framework upgrade.
+
+### Milestones through 0.1.0
+
+| Milestone | Scope | Status |
+| :--- | :--- | :--- |
+| **M0 Day 1 (`poc/host-a-vanilla`)** | Vanilla Spring Boot `3.5.16` + Java 17 + `mcp-core:2.2.1` + `mcp-json-jackson2:2.2.1` (no Boot BOM overrides); `DOT-001`/`DOT-002`/`DOT-003` verified by Dot + official `McpClient.sync` interop + 2-node HTTP MRTR continuation | **Implemented & verified in isolated sandbox (14/14 Host A tests passed; 13/13 verified in CI `52282819991`)** |
+| **M0 Day 2 (`poc/host-b-spring-ai-11`)** | Spring Boot `3.5.16` + Spring AI `1.1.8` (`@Tool`/`ToolCallback`, `@Transactional`, `@PreAuthorize`) Path B1 bridge + `DOT-004`/`DOT-005`/Issue `#1` verified by Dot + complex `@ToolParam` schema parity + full-context duplicate provider startup test + reproducible Path B2 profile | **Path B1 verified (9/9 tests passed); Path B2 conflict reproducible via `-Plegacy-mcp-coexistence`** |
+| **M0 Day 3 (`HostADay3VerificationTest`)** | Explicit shared-key `HmacRequestStateCodec` security boundaries + real Tomcat `10.1.55` graceful & forced-timeout shutdown under active in-flight SSE (`DOT-006` verified by Dot) | **Implemented & verified in isolated sandbox (5/5 tests passed)** |
+| **M1 (Starter — `starter/mcp-modern-boot35-starter` & `starter/mcp-modern-boot35-consumer-smoke`)** | `io.github.z1010223zero-pixel:mcp-modern-boot35-starter:0.1.0` (Apache-2.0): `mcp.modern.server.*` auto-configuration + Spring Boot configuration metadata (`META-INF/spring-configuration-metadata.json`, 16 properties), fail-fast HMAC/duplicate-tool startup guards, 3-phase zero-downtime HMAC key rotation (`RotatingRequestStateCodec`, `mcp.modern.server.state.verification-hmac-secrets`), deterministic tool listing order, opt-in bounded `McpSyncStreamingGuard` (overload rejection, queued timeout reclamation & shutdown cancellation, single-sample `SecurityContext` snapshot & cleanup), `McpToolErrorMapper` SPI, opt-in Spring AI `1.1.8` `@Tool` bridge, optional Micrometer `Observation` integration (`McpModernObservationAutoConfiguration`, sanitized low-cardinality tags & error categories, async SSE & disconnect lifecycle), standalone consumer JAR smoke test without optional deps, `META-INF/LICENSE` in all 3 JARs (`.jar`/`-sources.jar`/`-javadoc.jar`), reproducible timestamps, opt-in `-Prelease` GPG/Central profile, and Starter-level multi-node MRTR + real container graceful shutdown tests | **Completed — `DOT-008`..`DOT-016`, `DOT-021`, `DOT-022` & Issues `#2`/`#3` all `VERIFIED`/`CLOSED` (`origin/dot-audit@3624f39`, CI `52635022537`, `41/41` Starter, `5/5` consumer smoke, `BOM_VERIFY_OK`)** |
+| **M2 (Conformance & Release)** | Starter-level internal MCP `2026-07-28` protocol integration & official `McpClient.sync` interop suite (`McpModernProtocolConformanceRealHttpTest` `4/4`, `DOT-017` `VERIFIED`), post-migration synthetic Spring Boot 3.5 demo (`examples/order-service-migration-demo` `5/5`, `BOM_VERIFY_OK`, `DOT-018` `VERIFIED`), official external `@modelcontextprotocol/conformance@0.2.0` harness (`conformance/run-official-conformance.sh` + `verify_conformance_results.py`, `24/24` core + MRTR `input-required-result-*` scenarios: `80` passed / `0` failed / `0` warnings / `5` skipped / `1` info, CI `52635022537` `success` + artifact `18193970093`), `scripts/verify_release_artifacts.py`, `LICENSE` (Apache-2.0), `CHANGELOG.md`, manual `.github/workflows/release.yml`, & single-build release runbook (`docs/RELEASE_CHECKLIST.md`) | **`0.1.0` published on Maven Central — `DOT-001`..`DOT-022` & `#1`..`#3` all `VERIFIED`/`CLOSED` (`origin/dot-audit@3624f39`)** |
+
+</details>
+
+<details>
+<summary>Published 0.1.0 artifacts and SHA-256</summary>
+
+`io.github.z1010223zero-pixel:mcp-modern-boot35-starter:0.1.0` is published on [Maven Central](https://central.sonatype.com/artifact/io.github.z1010223zero-pixel/mcp-modern-boot35-starter/0.1.0). See the [GitHub release](https://github.com/z1010223zero-pixel/mcp-modern-boot35-starter/releases/tag/v0.1.0) for release notes and downloads.
+
+The SHA-256 of [`mcp-modern-boot35-starter-0.1.0.jar`](https://repo1.maven.org/maven2/io/github/z1010223zero-pixel/mcp-modern-boot35-starter/0.1.0/mcp-modern-boot35-starter-0.1.0.jar) is `fc8db6b5df62ba2d572eca94485178fa096077d43b692b1cbcb30bea3a8717c0`.
+
+</details>
+
+<details>
+<summary>Resolved versions and dependency trees</summary>
+
+## Verified Dependency Matrix (Zero Boot BOM Overrides)
+
+Without overriding Spring Boot `3.5.16`'s parent BOM:
+
+- **JDK**: `17` (`OpenJDK 17.0.21.1` in isolated test environment)
+- **Spring Boot**: `3.5.16`
+- **Tomcat / Servlet**: `tomcat-embed-core:10.1.55` (Jakarta Servlet 6.0; `mcp-core:2.2.1` compiles against `provided` Servlet 6.1)
+- **Spring Framework / WebMVC / AOP / JDBC / TX**: `6.2.19`
+- **Spring Security**: `6.5.11`
+- **Project Reactor**: `reactor-core:3.7.19` (`reactor-bom:2024.0.18`; `mcp-core:2.2.1` declares `3.9.0`)
+- **Jackson 2**: `jackson-databind:2.21.4`, `jackson-annotations:2.21`
+- **JSpecify**: `1.0.0` (`mcp-core:2.2.1` declares `1.0.1`)
+- **MCP Java SDK**: `io.modelcontextprotocol.sdk:mcp-core:2.2.1` + `io.modelcontextprotocol.sdk:mcp-json-jackson2:2.2.1`
+- **JSON Schema Validator**: `com.networknt:json-schema-validator:2.0.8`
+- **Spring AI (Host B only)**: `org.springframework.ai:spring-ai-model:1.1.8` (`spring-ai-commons:1.1.8`), `h2:2.3.232`, `HikariCP:6.3.3`
+
+Full resolved dependency trees:
+- `poc/host-a-vanilla/dependency-tree.txt`
+- `poc/host-b-spring-ai-11/dependency-tree.txt`
+
+</details>
+
+<details>
+<summary>Historical 0.1.0 sandbox results and conformance receipt</summary>
+
+Historical 0.1.0 sandbox results (before the [0.2.0 changes](CHANGELOG.md#020---2027-01-01)):
 - `poc/host-a-vanilla`: `Tests run: 14, Failures: 0, Errors: 0, Skipped: 0` (`HostARealHttpIntegrationTest`: 7/7; `HostADay3VerificationTest`: 5/5 covering shared-key `HmacRequestStateCodec` boundaries, positive pre-shutdown probe + strict `503`/`ConnectException` drain-barrier Tomcat `10.1.55` graceful shutdown under an active SSE stream, stalled-stream `TimeoutException` negative self-check, slow-accepting-server `TIMED_OUT_INCONCLUSIVE` negative self-check, and forced shutdown timeout abort when an active SSE stream exceeds `timeout-per-shutdown-phase`; `HostAModernClientInteropTest`: 1/1 end-to-end interoperability using the official `McpClient.sync` + `HttpClientMcpTransport` client; `HostAMultiNodeMrtrHttpTest`: 1/1 real two-node embedded Tomcat HTTP MRTR continuation with cross-principal hijack and tamper rejection).
 - `poc/host-b-spring-ai-11` (Path B1): `Tests run: 9, Failures: 0, Errors: 0, Skipped: 0` (`HostBRealHttpIntegrationTest`: 6/6 verifying full `JsonNode` tree schema equality against the original Spring AI `1.1.8` `ToolCallback` baseline + negative top-level `additionalProperties` mutation test, fail-fast startup rejection on duplicate tool names across multiple `ToolCallbackProvider`s, `@PreAuthorize` negative & positive enforcement, and `@Transactional` commit & rollback with sanitized public error contract; `HostBErrorContractHttpTest`: 1/1 verifying direct & 3-layer wrapped auth/business/internal exception mapping over real HTTP with decoupled literal expectations and full-envelope marker checks; `HostBComplexSchemaHttpTest`: 1/1 verifying nested `record`, `enum`, `List<String>`, and optional `@ToolParam(required = false)` full `JsonNode` tree parity + real HTTP `tools/call`; `HostBDuplicateProviderStartupTest`: 1/1 verifying full Spring Boot context startup failure when two `@Bean ToolCallbackProvider`s declare a colliding tool name).
 - `poc/host-b-spring-ai-11` (Path B2 `-Plegacy-mcp-coexistence`): Fails Spring context startup as expected with `NoClassDefFoundError: io/modelcontextprotocol/json/jackson/JacksonMcpJsonMapper`.
@@ -99,20 +227,4 @@ Historical 0.1.0 sandbox results (before the [unreleased changes](CHANGELOG.md#u
 - `examples/order-service-migration-demo` (M2 post-migration synthetic Spring Boot 3.5.16 demo): `Tests run: 5, Failures: 0, Errors: 0, Skipped: 0` (`OrderServiceMigrationDemoRealHttpTest`: verifies loopback-only `server.address: 127.0.0.1` configuration + live Tomcat `Connector` bind address, blank default `hmacSecret` with ephemeral key enabled only on loopback, and `OrderDemoStartupGuard` fail-fast `IllegalStateException` on non-loopback `0.0.0.0` startup (`DOT-018` `VERIFIED`), existing `/api/orders/{id}` REST API coexistence and host `SecurityFilterChain` `401` enforcement, official `McpClient.sync` `server/discover`/`tools/list`/bridged Spring AI `1.1.8` `@Tool` read & `@Transactional` JDBC write commit visible over REST + business-validation rollback verified in H2 + `@PreAuthorize("hasRole('ORDER_WRITE')")` `ACCESS_DENIED` with zero DB side effects, native Modern guarded async tool `audit_order_summary` via `McpSyncStreamingGuard` with `SecurityContext` propagation + native SSE progress streaming tool `stream_order_export`, and Micrometer `Observation` recording with zero argument/password leakage) + `BOM_VERIFY_OK`.
 - `conformance/mcp-modern-boot35-conformance-fixture` (M2 external official `@modelcontextprotocol/conformance@0.2.0` runner): `OFFICIAL_CONFORMANCE_SUMMARY: PASS=24 FAIL=0 TOTAL=24 VERIFY_RC=0` (`RECEIPT_VERIFY_OK: scenarios=24/24 passed=80 failed=0 warnings=0 skipped=5 info=1`, `CONFORMANCE_FIXTURE_BOM_OK`, `test_conformance_harness.py` `5/5 OK`) across 11 core scenarios (`server-stateless` `25` passed + `5` `SKIPPED` subscription checks, `tools-list` `4/4`, `tools-call-simple-text`, `tools-call-image`, `tools-call-audio`, `tools-call-embedded-resource`, `tools-call-mixed-content`, `tools-call-error`, `tools-call-with-progress`, `server-sse-multiple-streams` `1` passed + `1` `INFO` JSON response, `dns-rebinding-protection`) plus 13 MRTR `input-required-result-*` scenarios (`basic-elicitation`, `basic-sampling`, `basic-list-roots`, `request-state`, `multiple-input-requests`, `multi-round`, `missing-input-response`, `result-type`, `unsupported-methods`, `tampered-state`, `capability-check`, `ignore-extra-params`, `validate-input`; `34/34` passed, `0` skipped, `0` info) on loopback-only `127.0.0.1` (`LoopbackOnlyGuard`) with exclusive per-run output directory, identity-bound readiness, strict raw `checks.json` + Starter JAR SHA-256 receipt verification, and CI artifact upload. Non-tool features (`resources-*`/`prompts-*`/`completion`/`caching`/`input-required-result-non-tool-request`/`tasks-*`) are out-of-scope for this tools-focused Starter.
 
-Known caveats & verified incompatibilities:
-1. **Path B2 incompatibility (Legacy Spring AI 1.1 MCP starter coexistence)**: Keeping `spring-ai-starter-mcp-server-webmvc:1.1.8` on the same classpath as `mcp-core:2.2.1` + `mcp-json-jackson2:2.2.1` fails at Spring context startup with `NoClassDefFoundError: io/modelcontextprotocol/json/jackson/JacksonMcpJsonMapper` (SDK `0.18.x` used package `io.modelcontextprotocol.json.jackson`, whereas SDK `2.2.1` moved the Jackson 2 binding to `io.modelcontextprotocol.json.jackson2`). Therefore, Path B1 (removing `spring-ai-starter-mcp-server-*` while keeping `spring-ai-model` and bridging `@Tool`/`ToolCallback`) is the supported migration route.
-2. **Sync streaming cancellation**: When an HTTP client disconnects mid-SSE stream, the server remains healthy for subsequent requests and bounded tasks exit cleanly, but the synchronous handler thread is not interrupted automatically by the SDK and logs `DefaultAsyncNotifier: Failed to emit notification ... FAIL_CANCELLED`. Use `McpSyncStreamingGuard` for bounded work and cooperative timeout cancellation. A disconnect alone does not cancel the callback.
-3. **HMAC signing != encryption**: Verified in `HostADay3VerificationTest` — `HmacRequestStateCodec` seals state with Base64URL-encoded plaintext payload + HMAC signature (tamper detection only; secrets must never be stored in `requestState`, and `open(...)` returns `null` on wrong key, tampering, principal/tenant mismatch, or TTL expiry).
-
-## Docs & Governance
-
-- [Enterprise migration guide for Spring AI 1.1.x and raw MCP SDK applications](docs/MIGRATION_GUIDE.md)
-- [Troubleshooting migration, HMAC rotation, SSE shutdown and Central publishing](docs/TROUBLESHOOTING.md)
-- [Architecture & Technical Choices](docs/ARCHITECTURE.md)
-- [Roadmap](docs/ROADMAP.md)
-- [Acceptance Criteria](docs/ACCEPTANCE_CRITERIA.md)
-- [M0 Go / No-Go Evidence Summary](docs/M0_GO_NOGO_SUMMARY.md)
-- [Review Tracker](docs/REVIEW_TRACKER.md)
-- [Release Readiness Checklist](docs/RELEASE_CHECKLIST.md)
-- [Changelog](CHANGELOG.md)
-- [License (Apache-2.0)](LICENSE)
+</details>

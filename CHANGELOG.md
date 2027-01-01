@@ -2,7 +2,7 @@
 
 All notable changes to `mcp-modern-boot35-starter` are documented in this file.
 
-## [Unreleased]
+## [0.2.0] - 2027-01-01
 
 ### Added
 - Optional Actuator health reporting for the `mcpModern` component, including transport readiness, tool count, HMAC mode and bounded streaming counters. Hosts with Actuator can opt out with `management.health.mcpModern.enabled=false`.

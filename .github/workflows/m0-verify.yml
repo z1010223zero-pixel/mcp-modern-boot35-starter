@@ -66,7 +66,7 @@ jobs:
             --license-file ../../LICENSE \
             --group-id io.github.z1010223zero-pixel \
             --artifact-id mcp-modern-boot35-starter \
-            --version 0.1.0 \
+            --version 0.2.0 \
             --manifest-out target/release-artifacts-manifest.json \
             --sha256sums-out target/SHA256SUMS.txt
           mvn -B dependency:tree -DoutputFile=target/ci-dep-tree.txt
@@ -114,7 +114,7 @@ jobs:
             --license-file LICENSE \
             --group-id io.github.z1010223zero-pixel \
             --artifact-id mcp-modern-boot35-starter \
-            --version 0.1.0 \
+            --version 0.2.0 \
             --conformance-receipt "${RECEIPT}" \
             --manifest-out starter/mcp-modern-boot35-starter/target/release-artifacts-manifest.json \
             --sha256sums-out starter/mcp-modern-boot35-starter/target/SHA256SUMS.txt
@@ -128,15 +128,15 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
-      - name: Upload Release Candidate 0.1.0 Artifacts & Manifest
+      - name: Upload Release Candidate 0.2.0 Artifacts & Manifest
         if: success()
         uses: actions/upload-artifact@v7
         with:
-          name: release-candidate-0.1.0-artifacts
+          name: release-candidate-0.2.0-artifacts
           path: |
-            starter/mcp-modern-boot35-starter/target/mcp-modern-boot35-starter-0.1.0.jar
-            starter/mcp-modern-boot35-starter/target/mcp-modern-boot35-starter-0.1.0-sources.jar
-            starter/mcp-modern-boot35-starter/target/mcp-modern-boot35-starter-0.1.0-javadoc.jar
+            starter/mcp-modern-boot35-starter/target/mcp-modern-boot35-starter-0.2.0.jar
+            starter/mcp-modern-boot35-starter/target/mcp-modern-boot35-starter-0.2.0-sources.jar
+            starter/mcp-modern-boot35-starter/target/mcp-modern-boot35-starter-0.2.0-javadoc.jar
             starter/mcp-modern-boot35-starter/pom.xml
             starter/mcp-modern-boot35-starter/target/release-artifacts-manifest.json
             starter/mcp-modern-boot35-starter/target/SHA256SUMS.txt

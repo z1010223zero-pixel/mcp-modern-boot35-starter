@@ -13,7 +13,7 @@
 
     <groupId>com.example.conformance</groupId>
     <artifactId>mcp-modern-boot35-conformance-fixture</artifactId>
-    <version>0.1.0</version>
+    <version>0.2.0</version>
     <name>MCP Modern Boot 3.5 External Conformance Fixture</name>
     <description>Loopback-only Spring Boot 3.5.16 fixture running mcp-modern-boot35-starter for verification against the official @modelcontextprotocol/conformance runner (MCP 2026-07-28).</description>
 
@@ -25,7 +25,7 @@
         <dependency>
             <groupId>io.github.z1010223zero-pixel</groupId>
             <artifactId>mcp-modern-boot35-starter</artifactId>
-            <version>0.1.0</version>
+            <version>0.2.0</version>
         </dependency>
 
         <dependency>

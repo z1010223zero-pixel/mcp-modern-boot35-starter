@@ -4,12 +4,12 @@ on:
   workflow_dispatch:
     inputs:
       release_version:
-        description: 'Exact version matching starter/mcp-modern-boot35-starter/pom.xml (e.g. 0.1.0)'
+        description: 'Exact version matching starter/mcp-modern-boot35-starter/pom.xml (e.g. 0.2.0)'
         required: true
-        default: '0.1.0'
+        default: '0.2.0'
         type: string
       confirm_phrase:
-        description: 'Type RELEASE-<version> (e.g. RELEASE-0.1.0) to confirm'
+        description: 'Type RELEASE-<version> (e.g. RELEASE-0.2.0) to confirm'
         required: true
         type: string
       create_draft_github_release:
