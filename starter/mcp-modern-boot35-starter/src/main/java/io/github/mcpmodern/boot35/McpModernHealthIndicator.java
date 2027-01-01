@@ -4,6 +4,7 @@ import io.modelcontextprotocol.modern.server.HmacRequestStateCodec;
 import io.modelcontextprotocol.modern.server.RequestStateCodec;
 import org.springframework.boot.actuate.health.Health;
 import org.springframework.boot.actuate.health.HealthIndicator;
+import org.springframework.boot.actuate.health.Status;
 import org.springframework.context.Lifecycle;
 
 import java.util.Map;
@@ -33,8 +34,7 @@ public final class McpModernHealthIndicator implements HealthIndicator {
 
     @Override
     public Health health() {
-        Health.Builder health = lifecycle.isRunning() && (guard == null || !guard.isShutdown())
-            ? Health.up() : Health.outOfService();
+        Health.Builder health = Health.up();
         health.withDetail("protocol", "2026-07-28");
         if (toolCount != null) {
             health.withDetail("toolCount", toolCount);
@@ -47,6 +47,10 @@ public final class McpModernHealthIndicator implements HealthIndicator {
                 "maxConcurrency", guard.getMaxConcurrency(),
                 "active", guard.getActiveCount(),
                 "queued", guard.getQueueSize()));
+        }
+        // Shutdown may have started while sampling the executor counters.
+        if (!lifecycle.isRunning() || (guard != null && guard.isShutdown())) {
+            health.status(Status.OUT_OF_SERVICE);
         }
         return health.build();
     }

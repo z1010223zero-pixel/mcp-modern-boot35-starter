@@ -22,8 +22,8 @@ import java.util.Objects;
  *   <li><strong>Phase 2 (Switch signing key):</strong> Only after <em>all</em> replicas complete Phase 1,
  *       deploy {@code hmac-secret=NEW} and {@code verification-hmac-secrets=[OLD]}. During the mixed rollout,
  *       both {@code OLD -&gt; NEW} and {@code NEW -&gt; OLD} cross-node continuations succeed.</li>
- *   <li><strong>Phase 3 (Wait &gt;= TTL, then retire):</strong> After <em>all</em> replicas complete Phase 2
- *       and at least {@code mcp.modern.server.state.ttl} has elapsed since the last {@code OLD}-sealed token
+ *   <li><strong>Phase 3 (Wait past TTL, then retire):</strong> After <em>all</em> replicas complete Phase 2
+ *       and more than {@code mcp.modern.server.state.ttl} has elapsed since the last {@code OLD}-sealed token
  *       was issued, remove {@code OLD} ({@code hmac-secret=NEW}, {@code verification-hmac-secrets=[]}).</li>
  *   <li><strong>Important:</strong> Skipping Phase 1 (issuing {@code NEW}-signed tokens while un-upgraded
  *       replicas only know {@code OLD}) requires atomic switchover or traffic isolation and is <em>not</em>

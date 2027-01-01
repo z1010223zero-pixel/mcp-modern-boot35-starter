@@ -17,6 +17,27 @@ mvn -f poc/host-b-spring-ai-11/pom.xml -B test
 mvn -f poc/host-b-spring-ai-11/pom.xml -B -Plegacy-mcp-coexistence test
 ```
 
+## MCP health is missing or out of service
+
+The unreleased starter registers `mcpModernHealthIndicator` when the servlet server
+and Actuator health are enabled. Check `management.health.mcpModern.enabled` and
+Actuator component visibility before diagnosing a missing `mcpModern` component.
+With details visible, look for `protocol`, `toolCount`, `hmacMode` and
+`streamingGuard` (`maxConcurrency`, `active`, `queued`). Custom repositories or
+codecs may omit the count or mode. A stopped transport or shut-down guard gives
+`OUT_OF_SERVICE`. Tomcat may already have stopped accepting connections.
+
+## POST /mcp returns 400, 413 or 415
+
+With the unreleased defaults, send one `Content-Type: application/json` header
+(415 if missing or invalid) and a well-formed `Accept: application/json, text/event-stream`
+(400 for malformed media ranges). For a 400 with JSON-RPC `-32020`, compare
+`MCP-Protocol-Version` with `params._meta["io.modelcontextprotocol/protocolVersion"]`
+and check `Mcp-Method` and any required `Mcp-Name`.
+For `-32700`, check for excessive nesting or extra data after the JSON value.
+SDK 2.2.1 rejects bodies over 16 MiB with 413 even for chunked uploads.
+A reverse proxy can impose a smaller limit.
+
 ## Continuations fail intermittently during HMAC rotation
 
 If a retry with `requestState` returns HTTP 400 and JSON-RPC `-32602`, check whether the issuing and resuming replicas share keys, TTL and principal identity. Check clock skew. Compare secret **versions** in deployment configuration without logging tokens or key material. HMAC protects integrity. The payload remains readable.

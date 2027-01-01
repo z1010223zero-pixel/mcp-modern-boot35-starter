@@ -1,5 +1,6 @@
 package io.github.mcpmodern.boot35;
 
+import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import io.modelcontextprotocol.json.McpJsonMapper;
 import io.modelcontextprotocol.json.jackson2.JacksonMcpJsonMapper;
@@ -14,6 +15,8 @@ import io.modelcontextprotocol.modern.server.feature.ToolsFeature;
 import io.modelcontextprotocol.modern.server.feature.ToolsPage;
 import io.modelcontextprotocol.modern.server.transport.HttpServletMcpTransport;
 import io.modelcontextprotocol.server.transport.DefaultServerTransportSecurityValidator;
+import io.modelcontextprotocol.server.transport.HeaderAccessor;
+import io.modelcontextprotocol.server.transport.ServerTransportSecurityException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.ObjectProvider;
@@ -26,6 +29,7 @@ import org.springframework.boot.context.properties.EnableConfigurationProperties
 import org.springframework.boot.web.servlet.ServletRegistrationBean;
 import org.springframework.context.SmartLifecycle;
 import org.springframework.context.annotation.Bean;
+import org.springframework.http.MediaType;
 
 import java.nio.charset.StandardCharsets;
 import java.security.SecureRandom;
@@ -60,7 +64,8 @@ public class McpModernServerAutoConfiguration {
     @ConditionalOnMissingBean
     public McpJsonMapper mcpModernJsonMapper(ObjectProvider<ObjectMapper> objectMapperProvider) {
         ObjectMapper mapper = objectMapperProvider.getIfAvailable(ObjectMapper::new);
-        return new JacksonMcpJsonMapper(mapper);
+        // Reject a second root value before dispatch without changing the host's REST mapper.
+        return new JacksonMcpJsonMapper(mapper.copy().enable(DeserializationFeature.FAIL_ON_TRAILING_TOKENS));
     }
 
     @Bean
@@ -246,12 +251,34 @@ public class McpModernServerAutoConfiguration {
             validatorBuilder.allowedHosts(properties.getAllowedHosts());
         }
 
+        var security = validatorBuilder.build();
         return HttpServletMcpTransport.builder(mcpServer)
             .endpoint(properties.getEndpoint())
             .jsonMapper(jsonMapper)
-            .httpHeaderValidator(validatorBuilder.build())
+            .httpHeaderValidator(headers -> {
+                security.validate(headers);
+                validateMediaHeaders(headers);
+            })
             .contextExtractor(req -> McpModernSecurityContextSupport.extractTransportContext())
             .build();
+    }
+
+    // The SDK checks the base JSON type but ignores its parameters and Accept syntax.
+    private static void validateMediaHeaders(HeaderAccessor headers) throws ServerTransportSecurityException {
+        List<String> types = headers.getHeader("Content-Type");
+        if (types.size() != 1) {
+            throw new ServerTransportSecurityException(415, "Expected one Content-Type");
+        }
+        try {
+            MediaType.parseMediaType(types.get(0));
+        } catch (IllegalArgumentException invalid) {
+            throw new ServerTransportSecurityException(415, "Invalid Content-Type");
+        }
+        try {
+            MediaType.parseMediaTypes(headers.getHeader("Accept"));
+        } catch (IllegalArgumentException invalid) {
+            throw new ServerTransportSecurityException(400, "Invalid Accept");
+        }
     }
 
     @Bean(name = "mcpModernServletRegistration")

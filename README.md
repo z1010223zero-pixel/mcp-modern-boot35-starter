@@ -37,14 +37,15 @@ The SHA-256 of [`mcp-modern-boot35-starter-0.1.0.jar`](https://repo1.maven.org/m
 ## Actuator health (unreleased)
 
 Add `org.springframework.boot:spring-boot-starter-actuator` to the host application to
-include `mcpModern` in `/actuator/health`. Set `management.health.mcpModern.enabled=false`
+enable `McpModernHealthAutoConfiguration` and its `mcpModernHealthIndicator` bean.
+Look for `mcpModern` in `/actuator/health`. Set `management.health.mcpModern.enabled=false`
 to disable just this indicator. Actuator's normal component and detail visibility settings apply.
 
 The indicator reports `UP` while the transport is running and `OUT_OF_SERVICE` when it
 stops or the streaming guard shuts down. During graceful shutdown Tomcat drains before
 the transport stops, so the final status may no longer be reachable over HTTP.
 Details include `protocol`, registered `toolCount`, `hmacMode` (`SINGLE_KEY`, `ROTATING`,
-or `EPHEMERAL_DEV`), and guard counters (`maxConcurrency`, `active`, `queued`) when present.
+or `EPHEMERAL_DEV`), and nested `streamingGuard` counters (`maxConcurrency`, `active`, `queued`) when present.
 Custom repositories or codecs can leave the count or mode unavailable, in which case
 the field is omitted. No keys, hashes, or tool names are returned.
 
@@ -89,7 +90,7 @@ cd ../.. && bash conformance/run-official-conformance.sh
 
 GitHub Actions CI (`.github/workflows/m0-verify.yml`) runs all M0 and M1 checks (including the standalone packaged-JAR consumer smoke test) plus Spring Boot `3.5.16` BOM integrity assertions on every push to `main`.
 
-Latest isolated sandbox results:
+Historical 0.1.0 sandbox results (before the [unreleased changes](CHANGELOG.md#unreleased)):
 - `poc/host-a-vanilla`: `Tests run: 14, Failures: 0, Errors: 0, Skipped: 0` (`HostARealHttpIntegrationTest`: 7/7; `HostADay3VerificationTest`: 5/5 covering shared-key `HmacRequestStateCodec` boundaries, positive pre-shutdown probe + strict `503`/`ConnectException` drain-barrier Tomcat `10.1.55` graceful shutdown under an active SSE stream, stalled-stream `TimeoutException` negative self-check, slow-accepting-server `TIMED_OUT_INCONCLUSIVE` negative self-check, and forced shutdown timeout abort when an active SSE stream exceeds `timeout-per-shutdown-phase`; `HostAModernClientInteropTest`: 1/1 end-to-end interoperability using the official `McpClient.sync` + `HttpClientMcpTransport` client; `HostAMultiNodeMrtrHttpTest`: 1/1 real two-node embedded Tomcat HTTP MRTR continuation with cross-principal hijack and tamper rejection).
 - `poc/host-b-spring-ai-11` (Path B1): `Tests run: 9, Failures: 0, Errors: 0, Skipped: 0` (`HostBRealHttpIntegrationTest`: 6/6 verifying full `JsonNode` tree schema equality against the original Spring AI `1.1.8` `ToolCallback` baseline + negative top-level `additionalProperties` mutation test, fail-fast startup rejection on duplicate tool names across multiple `ToolCallbackProvider`s, `@PreAuthorize` negative & positive enforcement, and `@Transactional` commit & rollback with sanitized public error contract; `HostBErrorContractHttpTest`: 1/1 verifying direct & 3-layer wrapped auth/business/internal exception mapping over real HTTP with decoupled literal expectations and full-envelope marker checks; `HostBComplexSchemaHttpTest`: 1/1 verifying nested `record`, `enum`, `List<String>`, and optional `@ToolParam(required = false)` full `JsonNode` tree parity + real HTTP `tools/call`; `HostBDuplicateProviderStartupTest`: 1/1 verifying full Spring Boot context startup failure when two `@Bean ToolCallbackProvider`s declare a colliding tool name).
 - `poc/host-b-spring-ai-11` (Path B2 `-Plegacy-mcp-coexistence`): Fails Spring context startup as expected with `NoClassDefFoundError: io/modelcontextprotocol/json/jackson/JacksonMcpJsonMapper`.
@@ -100,7 +101,7 @@ Latest isolated sandbox results:
 
 Known caveats & verified incompatibilities:
 1. **Path B2 incompatibility (Legacy Spring AI 1.1 MCP starter coexistence)**: Keeping `spring-ai-starter-mcp-server-webmvc:1.1.8` on the same classpath as `mcp-core:2.2.1` + `mcp-json-jackson2:2.2.1` fails at Spring context startup with `NoClassDefFoundError: io/modelcontextprotocol/json/jackson/JacksonMcpJsonMapper` (SDK `0.18.x` used package `io.modelcontextprotocol.json.jackson`, whereas SDK `2.2.1` moved the Jackson 2 binding to `io.modelcontextprotocol.json.jackson2`). Therefore, Path B1 (removing `spring-ai-starter-mcp-server-*` while keeping `spring-ai-model` and bridging `@Tool`/`ToolCallback`) is the supported migration route.
-2. **Sync streaming cancellation**: When an HTTP client disconnects mid-SSE stream, the server remains healthy for subsequent requests and bounded tasks exit cleanly, but the synchronous handler thread is not interrupted automatically by the SDK and logs `DefaultAsyncNotifier: Failed to emit notification ... FAIL_CANCELLED`. Any future Starter must add timeout/cancellation guards for sync streaming tools.
+2. **Sync streaming cancellation**: When an HTTP client disconnects mid-SSE stream, the server remains healthy for subsequent requests and bounded tasks exit cleanly, but the synchronous handler thread is not interrupted automatically by the SDK and logs `DefaultAsyncNotifier: Failed to emit notification ... FAIL_CANCELLED`. Use `McpSyncStreamingGuard` for bounded work and cooperative timeout cancellation. A disconnect alone does not cancel the callback.
 3. **HMAC signing != encryption**: Verified in `HostADay3VerificationTest` — `HmacRequestStateCodec` seals state with Base64URL-encoded plaintext payload + HMAC signature (tamper detection only; secrets must never be stored in `requestState`, and `open(...)` returns `null` on wrong key, tampering, principal/tenant mismatch, or TTL expiry).
 
 ## Docs & Governance

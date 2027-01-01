@@ -338,7 +338,10 @@ class ConformanceHarnessSafetyAndReceiptTests(unittest.TestCase):
             self.assertIn("1 failed check(s): wire-schema-valid", res_fail.stderr)
 
     def test_dot020_server_stateless_missing_header_mismatch_and_unexpected_info_rejected(self) -> None:
-        import verify_conformance_results as vcr  # type: ignore
+        if __package__:
+            from . import verify_conformance_results as vcr
+        else:  # CI runs this file directly.
+            import verify_conformance_results as vcr
 
         with tempfile.TemporaryDirectory() as tmp:
             tmp_path = Path(tmp)

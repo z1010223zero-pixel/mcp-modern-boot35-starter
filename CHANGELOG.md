@@ -2,6 +2,22 @@
 
 All notable changes to `mcp-modern-boot35-starter` are documented in this file.
 
+## [Unreleased]
+
+### Added
+- Optional Actuator health reporting for the `mcpModern` component, including transport readiness, tool count, HMAC mode and bounded streaming counters. Hosts with Actuator can opt out with `management.health.mcpModern.enabled=false`.
+- Authenticated Actuator health in the order migration demo, with details hidden by default.
+- Regression coverage for key rotation and expiry, observation cleanup, streaming interruption, concurrent security context isolation, method authorization and Micrometer metrics.
+- [Migration guide](docs/MIGRATION_GUIDE.md) and [troubleshooting guide](docs/TROUBLESHOOTING.md) covering dependency conflicts, deployment, key rotation, shutdown and health diagnostics.
+
+### Changed
+- Updated the Central publishing plugin to `0.12.0` to handle deployment polling responses, refreshed CI actions and documented the published `0.1.0` artifacts.
+
+### Fixed
+- Sample transport and guard readiness after collecting health counters so concurrent probes observe shutdown during collection.
+- Reject malformed media headers and trailing JSON values before dispatch with the default servlet transport and mapper. Added HTTP regressions for protocol mismatches, deep nesting and oversized chunked bodies.
+- Corrected the rotation retirement window in the codec documentation and the verifier import when running the conformance tests as a module.
+
 ## [0.1.0] - 2026-12-30 (Release Candidate)
 
 ### Coordinates

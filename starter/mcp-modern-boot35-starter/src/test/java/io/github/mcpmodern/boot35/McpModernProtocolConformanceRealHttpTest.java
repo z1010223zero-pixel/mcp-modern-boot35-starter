@@ -1,5 +1,6 @@
 package io.github.mcpmodern.boot35;
 
+import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import io.modelcontextprotocol.json.McpJsonMapper;
@@ -28,6 +29,7 @@ import org.springframework.security.provisioning.InMemoryUserDetailsManager;
 import org.springframework.security.web.SecurityFilterChain;
 
 import java.io.BufferedReader;
+import java.io.ByteArrayInputStream;
 import java.io.InputStreamReader;
 import java.io.OutputStream;
 import java.net.Socket;
@@ -77,6 +79,9 @@ class McpModernProtocolConformanceRealHttpTest {
     private static final String PROTOCOL_VERSION = "2026-07-28";
     private static final String META = "\"_meta\":{\"io.modelcontextprotocol/protocolVersion\":\""
         + PROTOCOL_VERSION + "\",\"io.modelcontextprotocol/clientCapabilities\":{}}";
+    private static final String LIST = "{\"jsonrpc\":\"2.0\",\"id\":301,\"method\":\"tools/list\",\"params\":{" + META + "}}";
+    private static final String ACCEPT = "application/json, text/event-stream";
+
     private static final HttpClient HTTP = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(5)).build();
     private static final ObjectMapper MAPPER = new ObjectMapper();
 
@@ -495,6 +500,54 @@ class McpModernProtocolConformanceRealHttpTest {
             discoverBody, "text/plain", "https://trusted.conformance.example",
             "application/json, text/event-stream", PROTOCOL_VERSION, "server/discover", null, true);
         assertThat(badMediaType.statusCode()).isEqualTo(415);
+    }
+
+    private HttpResponse<String> list(String body, String type, String accept, String version) throws Exception {
+        return postMcp(body, type, "https://trusted.conformance.example", accept, version, "tools/list", null, true);
+    }
+
+    @Test
+    void rejectsMalformedMediaHeadersBeforeDispatch() throws Exception {
+        for (String type : new String[] {null, "not-json", "application/json; charset=invalid-charset"}) {
+            assertThat(list(LIST, type, ACCEPT, PROTOCOL_VERSION).statusCode()).as("type %s", type).isEqualTo(415);
+        }
+        for (String accept : List.of("bad-type", ACCEPT + ";q=bad")) {
+            assertThat(list(LIST, "application/json", accept, PROTOCOL_VERSION).statusCode()).as(accept).isEqualTo(400);
+        }
+        assertThat(list(LIST, "application/json; charset=UTF-8", "*/*", PROTOCOL_VERSION).statusCode()).isEqualTo(200);
+    }
+
+    @Test
+    void malformedVersionGetsBoundedMismatchError() throws Exception {
+        String version = "invalid-private-version";
+        var response = list(LIST, "application/json", ACCEPT, version);
+        assertThat(response.statusCode()).isEqualTo(400);
+        assertThat(response.body()).doesNotContain(version);
+        assertStrictJsonRpcErrorEnvelope(MAPPER.readTree(response.body()), 301, LITERAL_HEADER_MISMATCH, "MCP-Protocol-Version");
+    }
+
+    @Test
+    void rejectsDeepNestingAndTrailingJsonWithoutPoisoningNextRequest(@Autowired ObjectMapper hostMapper) throws Exception {
+        assertThat(hostMapper.isEnabled(DeserializationFeature.FAIL_ON_TRAILING_TOKENS)).isFalse();
+        String deep = LIST.replace(META, META + ",\"nested\":" + "[".repeat(1500) + "]".repeat(1500));
+        for (String body : List.of(deep, LIST + " {}")) {
+            var response = list(body, "application/json", ACCEPT, PROTOCOL_VERSION);
+            assertThat(response.statusCode()).isEqualTo(400);
+            assertStrictJsonRpcErrorEnvelope(MAPPER.readTree(response.body()), null, LITERAL_PARSE_ERROR, null);
+        }
+        assertThat(list(LIST, "application/json", ACCEPT, PROTOCOL_VERSION).statusCode()).isEqualTo(200);
+    }
+
+    @Test
+    void chunkedBodyOneByteOverSdkLimitIsRejected() throws Exception {
+        // Unknown length exercises the streaming limit even without a Content-Length header.
+        byte[] bytes = new byte[16 * 1024 * 1024 + 1];
+        var request = HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + "/mcp"))
+            .timeout(Duration.ofSeconds(20))
+            .header("Authorization", basicAuth()).header("Content-Type", "application/json")
+            .header("Accept", ACCEPT).header("Mcp-Method", "tools/list").header("MCP-Protocol-Version", PROTOCOL_VERSION)
+            .POST(HttpRequest.BodyPublishers.ofInputStream(() -> new ByteArrayInputStream(bytes))).build();
+        assertThat(HTTP.send(request, HttpResponse.BodyHandlers.discarding()).statusCode()).isEqualTo(413);
     }
 
     @Test
