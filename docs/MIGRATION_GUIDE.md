@@ -114,6 +114,14 @@ exchange can have `mcp.tool.outcome=tool_error`. Uncaught sync exceptions use
 credentials and exception messages out of meter tags. See the
 [order service demo](../examples/order-service-migration-demo/) for host wiring.
 
+**Actuator in the unreleased checkout.** The published 0.1.0 JAR above predates
+`McpModernHealthIndicator`. With the checkout installed locally and
+`spring-boot-starter-actuator` in the host, verify the `mcpModern` component of
+`/actuator/health` with authorized detail access. The order demo requires
+authentication and hides details by default. Set
+`management.health.mcpModern.enabled=false` to disable only this contributor.
+See [health diagnostics](TROUBLESHOOTING.md#mcp-health-is-missing-or-out-of-service).
+
 ## 4. Size streaming work and drain Tomcat
 
 The guard is opt-in. For bounded work return
