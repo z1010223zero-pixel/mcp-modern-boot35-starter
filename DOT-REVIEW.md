@@ -434,3 +434,13 @@ GitHub receipt9998B SHA256 cc94153de18cc027a422c6f36048151ea8f44ec7c5ce8c15a3f34
 - **DOT-026 P2 OPEN:** McpModernHealthIndicator:19–31,42–44 still derives codec mode from independent properties for host-provided codec. :51–55 and HealthRealHttpTest:66–124 cover concurrent shutdown, not diagnostic ownership. Retain scoped acceptance gate from Audit035.
 
 No new proven runtime P0/P1 regression in this diff. DOT001–022 and #1–3 retain scoped verification; no claim of full applicable protocol conformance or independent production deployment.
+
+
+## 审核记录 037 · 2027-01-01（UTC+8） — Loopback benchmark and SPI verification
+
+审核对象：main `e354e569ad59d304bf5183f6188f65b8381f4d62`（相对036向前4、落后0，5个文件，仅文档/测试）。独立模型 GPT-6.2 Astra Ultra。[CI 53112675105/job164469893576](https://github.com/z1010223zero-pixel/mcp-modern-boot35-starter/actions/runs/53112675105/job/164469893576) 最终success，Temurin17，111/111（14+9+76+5+7），零失败/错误/跳过；新增SPI 5/5、benchmark 1/1。固定官方场景24/24、80 SUCCESS/0 FAILURE/0 WARNING/5 SKIPPED/1 INFO，最终receipt_verified=True，starter JAR 摘要前缀 cfbf7f3fef25ef68，与已发布0.2.0前缀一致；并非独立重算本次JAR全摘要。CI artifact18390762580/28894B SHA256 0e21b8b8713117d6f52a99f6fa37e15f28611c8cb4c3775eb1a0ef5b9d65d013；18390932077/277543B SHA256 610b772f884c4235a2b162c0f7ab8045e5093cbf6b93821054bc04a909f81f4b（metadata/log，未解包）。发布tag、资产元数据未变；036的双渠道实际字节验收保留。
+
+- BenchmarkTest:126–143,146–163 16次热身+100次串行同JVM环回JSON HTTP，最近CI p50/p95/p99=1.798/4.361/6.025ms，455.41 req/s；真实重叠SSE 1拒绝、2完成、worker执行次数及槽回收断言通过。Codec 1500操作 seal/open=32098.72/32833.46 ops/s，三个预签名key各500次；不是并发生产吞吐、SLA或跨进程负载。BenchmarkTest:118–123 的便捷类型转换不足以证明全部wire契约；先前严格协议测试仍为独立证据，不重开原问题。
+- SpiExtensibilityRealHttpTest:86–139,267–292：循环异常经自定义mapper返回精确公开错误，customizer在有效Observation中留标签，三种工具来源重复list顺序一致，跨来源重复名拒绝启动，4个真实Tomcat调用以服务端屏障保证重叠、primary与三个fallback通过、retired拒绝。仅同进程、合成测试，不能替代双副本MRTR、生产身份/负载/密钥轮换验收。PRODUCTION_CHECKLIST明确staging及至少两副本待验。:46 的“Queueing consumes default-timeout”建议改为“有效调用超时（未显式传入时使用default-timeout）”，McpSyncStreamingGuard:147–163,184–185显式正值调用超时原样采用；:219–229 grace period为等待上限，不保证所有业务终止。低优先文档精度，不是新运行时缺陷。
+
+DOT023 P1 OPEN、DOT024/026 P2 OPEN、DOT025 PARTIAL：本次无release workflow、POM或生产健康指示器实现改动；没有观察到新0.2.0生产字节漂移；原封存、批准commit绑定、自定义codec归属及Central-only空仓消费者验收维持。DOT001–022限定VERIFIED、#1–3 CLOSED，无新的确定生产P0/P1/P2。仅更新审计文档，未运行源码/触发CI/修改main或release。
