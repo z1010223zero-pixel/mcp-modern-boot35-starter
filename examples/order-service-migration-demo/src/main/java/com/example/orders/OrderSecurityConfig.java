@@ -27,7 +27,7 @@ public class OrderSecurityConfig {
             .csrf(csrf -> csrf.disable())
             .sessionManagement(sm -> sm.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
             .authorizeHttpRequests(auth -> auth
-                .requestMatchers("/api/**", "/mcp").authenticated()
+                .requestMatchers("/api/**", "/mcp", "/actuator/health").authenticated()
                 .anyRequest().denyAll())
             .httpBasic(Customizer.withDefaults())
             .build();

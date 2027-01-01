@@ -24,6 +24,7 @@ import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.Base64;
+import java.util.HexFormat;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -139,6 +140,45 @@ class OrderServiceMigrationDemoRealHttpTest {
             null, true, false))
             .isInstanceOf(IllegalStateException.class)
             .hasMessageContaining("0.0.0.0/wildcard");
+    }
+
+    @Test
+    void healthRequiresAuthenticationAndHidesDetailsByDefault() throws Exception {
+        var uri = URI.create(baseUrl() + "/actuator/health");
+        var request = HttpRequest.newBuilder(uri).timeout(Duration.ofSeconds(5));
+        assertThat(HTTP.send(request.build(), HttpResponse.BodyHandlers.ofString()).statusCode()).isEqualTo(401);
+        var response = HTTP.send(request.header("Authorization", basicAuth("analyst", "analyst-demo-pass"))
+            .build(), HttpResponse.BodyHandlers.ofString());
+        assertThat(response.statusCode()).isEqualTo(200);
+        assertThat(MAPPER.readTree(response.body())).isEqualTo(MAPPER.createObjectNode().put("status", "UP"));
+    }
+
+    @Test
+    void detailedHealthReportsFourToolsWithoutExposingConfiguredKey() throws Exception {
+        String secret = "order-demo-test-primary-0123456789-abcdef";
+        try (var context = (ServletWebServerApplicationContext)
+                new SpringApplicationBuilder(OrderMigrationDemoApplication.class).run(
+                    "--server.port=0", "--server.address=127.0.0.1",
+                    "--spring.datasource.url=jdbc:h2:mem:ordershealth",
+                    "--management.endpoint.health.show-details=always",
+                    "--mcp.modern.server.state.hmac-secret=" + secret)) {
+            var uri = URI.create("http://127.0.0.1:" + context.getWebServer().getPort() + "/actuator/health");
+            var response = HTTP.send(HttpRequest.newBuilder(uri)
+                .header("Authorization", basicAuth("analyst", "analyst-demo-pass"))
+                .timeout(Duration.ofSeconds(5)).build(), HttpResponse.BodyHandlers.ofString());
+            assertThat(response.statusCode()).isEqualTo(200);
+            byte[] bytes = secret.getBytes(StandardCharsets.UTF_8);
+            assertThat(response.body()).doesNotContain(secret, Base64.getEncoder().encodeToString(bytes),
+                HexFormat.of().formatHex(bytes), "hmac-secret", "hmacSecret");
+            var health = MAPPER.readTree(response.body());
+            assertStrictTextNode(health.get("status"), "UP", "status");
+            assertThat(health.at("/components/mcpModern")).isEqualTo(MAPPER.readTree("""
+                {"status":"UP","details":{
+                    "protocol":"2026-07-28","toolCount":4,"hmacMode":"SINGLE_KEY",
+                    "streamingGuard":{"maxConcurrency":8,"active":0,"queued":0}
+                }}
+                """));
+        }
     }
 
     @Test
