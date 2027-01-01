@@ -71,10 +71,7 @@ public final class McpModernSecurityContextSupport {
         if (!SPRING_SECURITY_PRESENT || transportContext == null) {
             return action.call();
         }
-        return SecurityDelegate.runWithContext(
-            SecurityDelegate.snapshotFromTransport(transportContext.get(SECURITY_CONTEXT_KEY)),
-            action,
-            false);
+        return SecurityDelegate.runWithContext(transportContext.get(SECURITY_CONTEXT_KEY), action, false);
     }
 
     /**
@@ -87,10 +84,7 @@ public final class McpModernSecurityContextSupport {
         if (!SPRING_SECURITY_PRESENT) {
             return action.call();
         }
-        return SecurityDelegate.runWithContext(
-            SecurityDelegate.snapshotFromTransport(capturedSecurityContext),
-            action,
-            true);
+        return SecurityDelegate.runWithContext(capturedSecurityContext, action, true);
     }
 
     private static boolean isClassPresent(String className) {
@@ -145,10 +139,12 @@ public final class McpModernSecurityContextSupport {
 
         private static <T> T runWithContext(Object captured, Callable<T> action, boolean clearInFinally)
                 throws Exception {
-            SecurityContext previous = SecurityContextHolder.getContext();
+            SecurityContext previous = clearInFinally ? null : SecurityContextHolder.getContext();
             try {
-                if (captured instanceof SecurityContext sc) {
-                    SecurityContextHolder.setContext(sc);
+                // Snapshot reads can throw too, so keep them inside the worker cleanup boundary.
+                SecurityContext snapshot = snapshotFromTransport(captured);
+                if (snapshot != null) {
+                    SecurityContextHolder.setContext(snapshot);
                 } else {
                     SecurityContextHolder.clearContext();
                 }
