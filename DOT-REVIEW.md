@@ -444,3 +444,15 @@ No new proven runtime P0/P1 regression in this diff. DOT001–022 and #1–3 ret
 - SpiExtensibilityRealHttpTest:86–139,267–292：循环异常经自定义mapper返回精确公开错误，customizer在有效Observation中留标签，三种工具来源重复list顺序一致，跨来源重复名拒绝启动，4个真实Tomcat调用以服务端屏障保证重叠、primary与三个fallback通过、retired拒绝。仅同进程、合成测试，不能替代双副本MRTR、生产身份/负载/密钥轮换验收。PRODUCTION_CHECKLIST明确staging及至少两副本待验。:46 的“Queueing consumes default-timeout”建议改为“有效调用超时（未显式传入时使用default-timeout）”，McpSyncStreamingGuard:147–163,184–185显式正值调用超时原样采用；:219–229 grace period为等待上限，不保证所有业务终止。低优先文档精度，不是新运行时缺陷。
 
 DOT023 P1 OPEN、DOT024/026 P2 OPEN、DOT025 PARTIAL：本次无release workflow、POM或生产健康指示器实现改动；没有观察到新0.2.0生产字节漂移；原封存、批准commit绑定、自定义codec归属及Central-only空仓消费者验收维持。DOT001–022限定VERIFIED、#1–3 CLOSED，无新的确定生产P0/P1/P2。仅更新审计文档，未运行源码/触发CI/修改main或release。
+
+
+## 审核记录 038 · 2027-01-01（UTC+8） — MRTR and Spring AI boundary validation
+
+审核对象：main `d27a7309782a5b260540574e5c630894dc1f9820`（相对037向前4、落后0，6文件）。独立模型 GPT-6.2 Astra Ultra。[CI 53117750620/job164485801418](https://github.com/z1010223zero-pixel/mcp-modern-boot35-starter/actions/runs/53117750620/job/164485801418) Temurin17，120/120（14+9+85+5+7），零失败/错误/跳过，新增MRTR 5/5及Spring AI bridge 4/4。固定官方24/24、80 SUCCESS/0 FAILURE/0 WARNING/5 SKIPPED/1 INFO，receipt_verified=True；构建 JAR SHA256前缀 d1fb7c977e024141。CI artifacts18392168160/28860B SHA256 9bb951c63483fc4c748fa63a9b151a7972e3388a3dcd0a682a5d6bc7dc487699，18392362953/280300B SHA256 d4cb0663c6745c39cd5dd3815e6d1d3bd1a35abc534cbd338190ec9b7603ad（metadata/log，未解包）。发布v0.2.0 tag及GitHub资产摘要未变，036实际公开制品字节验收沿用。
+
+- Spring AI edge：新增真实Tomcat HTTP嵌套record/map/list/enum schema及可选参数对照；并发角色/JSON/SSE与事务提交/回滚隔离、工具名和描述回退均通过固定合成测试（不是任意泛型/业务权限或外部负载验收）。
+- MRTR 新增 TimeBoundHmacCodec：AutoConfiguration:153–191使SDK验证后再约束时间范围，MrtrBoundaryRealHttpTest:176–190 在两个同JVM、等TTL、固定时钟的HTTP上下文验证精确到期与未来时间拒绝，以及其他独立绑定/损坏负控及有效恢复。原文档要求同步时钟和TTL（MIGRATION_GUIDE:158；PRODUCTION_CHECKLIST:28–29）。这不是实际签发时间字段，也不是通用防重放/幂等保障；同一合法上下文的重复调用仍需宿主业务幂等。当前策略不容许正向时钟偏差或不同TTL随意滚动；应明确验证时间容差契约，测试两节点真实时差/TTL变更下合法恢复的可用性，再声称跨进程或零停机。未观察实际生产中断。
+- **DOT-025 P2 REOPENED（开发制品坐标隔离的原门槛）**：本次生产源码更改，仍使用已发布GAV 0.2.0；CI实际日志显示新JAR前缀 d1fb7c977e024141，与036独立核实的公开0.2.0 JAR前缀 cfbf7f3fef25ef68 已不同。同版本本地构建再次与公开制品不等同；不是公开制品被覆盖。下个开发版采用新SNAPSHOT/隔离仓，并在空缓存中独立验证公开版本的消费路径；已发布tag及制品保持不变。当前测试通过只证明新checkout产物，而不证明从Central拉取的0.2.0包含新修复。
+- **DOT-026 P2 OPEN**：HealthIndicator:23–32新增对Starter TimeBoundHmacCodec的分类，但仍按可能无关的Starter配置推断宿主提供的原生SDK codec密钥来源。AutoConfiguration:94–100依旧允许宿主自有实例。要求依据实际自建实例/明确descriptor报告，外部codec未知或不显示，改变不参与实例构造的配置不得改变报告；保留内部固定/ephemeral/rotation正控。未发现密钥本身曝光。
+
+DOT023 P1、DOT024 P2 OPEN不变，发布工作流未改；DOT001–022限定VERIFIED、#1–3 CLOSED。无新增确定生产P1，未运行项目源码/触发CI/改main、Issue或release。仅维护审计记录。
