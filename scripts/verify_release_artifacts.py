@@ -78,6 +78,8 @@ def verify_release_artifacts(
     artifact_id: str,
     version: str,
     conformance_receipt: Path | None = None,
+    *,
+    require_signatures: bool = False,
 ) -> tuple[bool, list[str], dict]:
     errors: list[str] = []
 
@@ -98,6 +100,13 @@ def verify_release_artifacts(
         ("javadoc", javadoc_jar),
     ]
     artifacts_manifest: dict[str, dict] = {}
+
+    if require_signatures:
+        # Maven GPG signs a staged, versioned POM alongside the three JARs.
+        for artifact in [main_jar, sources_jar, javadoc_jar, target_dir / f"{artifact_id}-{version}.pom"]:
+            signature = artifact.with_name(artifact.name + ".asc")
+            if not signature.is_file() or not signature.read_bytes().strip():
+                errors.append(f"missing or empty signature: {signature.name}")
 
     if not pom_file.is_file() or pom_file.stat().st_size == 0:
         errors.append(f"missing or empty pom.xml: {pom_file}")
@@ -233,7 +242,7 @@ def verify_release_artifacts(
                         f"[conformance-receipt] starter_jar_sha256 mismatch: "
                         f"jar={main_jar_sha256} receipt={rec.get('starter_jar_sha256')!r}"
                     )
-                if not any(e.startswith("[conformance-receipt]") for e in errors):
+                if main_jar_sha256 is not None and not any(e.startswith("[conformance-receipt]") for e in errors):
                     conformance_verified = True
             except Exception as exc:
                 errors.append(f"[conformance-receipt] invalid JSON: {exc}")
@@ -383,6 +392,8 @@ def main() -> int:
     parser.add_argument("--artifact-id")
     parser.add_argument("--version")
     parser.add_argument("--conformance-receipt", type=Path)
+    parser.add_argument("--require-signatures", action="store_true",
+                        help="Require nonempty Maven .asc sidecars for all JARs and the POM (presence only)")
     parser.add_argument("--manifest-out", type=Path)
     parser.add_argument("--sha256sums-out", type=Path)
     args = parser.parse_args()
@@ -401,6 +412,7 @@ def main() -> int:
         artifact_id=args.artifact_id,
         version=args.version,
         conformance_receipt=args.conformance_receipt,
+        require_signatures=args.require_signatures,
     )
 
     if args.manifest_out is not None:
