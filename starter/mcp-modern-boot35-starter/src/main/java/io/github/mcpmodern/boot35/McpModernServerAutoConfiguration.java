@@ -17,6 +17,13 @@ import io.modelcontextprotocol.modern.server.transport.HttpServletMcpTransport;
 import io.modelcontextprotocol.server.transport.DefaultServerTransportSecurityValidator;
 import io.modelcontextprotocol.server.transport.HeaderAccessor;
 import io.modelcontextprotocol.server.transport.ServerTransportSecurityException;
+import jakarta.servlet.DispatcherType;
+import jakarta.servlet.Filter;
+import jakarta.servlet.ReadListener;
+import jakarta.servlet.ServletInputStream;
+import jakarta.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpServletRequestWrapper;
+import jakarta.servlet.http.HttpServletResponse;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.ObjectProvider;
@@ -26,12 +33,17 @@ import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnWebApplication;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
+import org.springframework.boot.web.servlet.FilterRegistrationBean;
 import org.springframework.boot.web.servlet.ServletRegistrationBean;
 import org.springframework.context.SmartLifecycle;
 import org.springframework.context.annotation.Bean;
 import org.springframework.http.MediaType;
 
 import java.io.IOException;
+import java.nio.ByteBuffer;
+import java.nio.CharBuffer;
+import java.nio.charset.CharsetDecoder;
+import java.nio.charset.MalformedInputException;
 import java.nio.charset.StandardCharsets;
 import java.security.SecureRandom;
 import java.time.Clock;
@@ -341,7 +353,10 @@ public class McpModernServerAutoConfiguration {
             throw new ServerTransportSecurityException(415, "Expected one Content-Type");
         }
         try {
-            MediaType.parseMediaType(types.get(0));
+            var charset = MediaType.parseMediaType(types.get(0)).getCharset();
+            if (charset != null && !StandardCharsets.UTF_8.equals(charset)) {
+                throw new ServerTransportSecurityException(415, "Expected UTF-8");
+            }
         } catch (IllegalArgumentException invalid) {
             throw new ServerTransportSecurityException(415, "Invalid Content-Type");
         }
@@ -350,6 +365,77 @@ public class McpModernServerAutoConfiguration {
         } catch (IllegalArgumentException invalid) {
             throw new ServerTransportSecurityException(400, "Invalid Accept");
         }
+    }
+
+    // The SDK reads the request synchronously and silently replaces malformed bytes in String conversion.
+    // Validate as it reads so its size limits and header checks still precede dispatch, without a second body copy.
+    @Bean
+    public FilterRegistrationBean<Filter> mcpModernFramingFilter() {
+        FilterRegistrationBean<Filter> registration = new FilterRegistrationBean<>((request, response, chain) -> {
+            var http = (HttpServletRequest) request;
+            var reply = (HttpServletResponse) response;
+            if (!"POST".equals(http.getMethod())) {
+                reply.setHeader("Allow", "POST");
+                reply.setStatus(405);
+                return;
+            }
+            try {
+                chain.doFilter(new HttpServletRequestWrapper(http) {
+                    @Override
+                    public String getCharacterEncoding() {
+                        return StandardCharsets.UTF_8.name();
+                    }
+
+                    @Override
+                    public ServletInputStream getInputStream() throws IOException {
+                        return new Utf8InputStream(super.getInputStream());
+                    }
+                }, response);
+            } catch (MalformedInputException malformed) {
+                reply.sendError(400);
+            }
+        });
+        registration.addServletNames("mcpModernServlet");
+        registration.setDispatcherTypes(DispatcherType.REQUEST);
+        registration.setAsyncSupported(true);
+        return registration;
+    }
+
+    private static final class Utf8InputStream extends ServletInputStream {
+        private final ServletInputStream source;
+        private final CharsetDecoder decoder = StandardCharsets.UTF_8.newDecoder();
+        private final ByteBuffer bytes = ByteBuffer.allocate(4096);
+        private final CharBuffer chars = CharBuffer.allocate(bytes.capacity());
+
+        Utf8InputStream(ServletInputStream source) {
+            this.source = source;
+        }
+
+        @Override
+        public int read(byte[] buffer, int offset, int length) throws IOException {
+            int count = source.read(buffer, offset, length);
+            int remaining = count;
+            do {
+                int size = Math.min(bytes.remaining(), Math.max(remaining, 0));
+                bytes.put(buffer, offset, size).flip();
+                var result = decoder.decode(bytes, chars.clear(), count == -1);
+                if (result.isError()) result.throwException();
+                bytes.compact(); // Preserve a partial multibyte sequence across reads.
+                offset += size;
+                remaining -= size;
+            } while (remaining > 0);
+            return count;
+        }
+
+        @Override
+        public int read() throws IOException {
+            byte[] one = new byte[1];
+            return read(one, 0, 1) == -1 ? -1 : Byte.toUnsignedInt(one[0]);
+        }
+
+        @Override public boolean isFinished() { return source.isFinished(); }
+        @Override public boolean isReady() { return source.isReady(); }
+        @Override public void setReadListener(ReadListener listener) { source.setReadListener(listener); }
     }
 
     @Bean(name = "mcpModernServletRegistration")
