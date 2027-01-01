@@ -189,6 +189,8 @@ def verify_run(
     scenario_summaries: dict[str, dict] = {}
     totals = {"passed": 0, "failed": 0, "warnings": 0, "skipped": 0, "info": 0}
     runner_nonzero_count = 0
+    if not expected_scenarios:
+        errors.append("at least one expected scenario is required")
 
     for scenario in expected_scenarios:
         scenario_errors: list[str] = []
@@ -313,7 +315,7 @@ def verify_run(
             if not isinstance(check_id, str) or not check_id:
                 scenario_errors.append(f"[{scenario}] check[{idx}] missing non-empty id")
                 continue
-            if status not in KNOWN_STATUSES:
+            if not isinstance(status, str) or status not in KNOWN_STATUSES:
                 scenario_errors.append(f"[{scenario}] check '{check_id}' has unknown status '{status}'")
                 continue
 

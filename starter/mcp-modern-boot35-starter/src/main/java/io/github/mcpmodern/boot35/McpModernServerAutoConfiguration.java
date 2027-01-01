@@ -41,6 +41,7 @@ import java.util.Base64;
 import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -282,10 +283,10 @@ public class McpModernServerAutoConfiguration {
         DefaultServerTransportSecurityValidator.Builder validatorBuilder =
             DefaultServerTransportSecurityValidator.builder();
         if (!properties.getAllowedOrigins().isEmpty()) {
-            validatorBuilder.allowedOrigins(properties.getAllowedOrigins());
+            validatorBuilder.allowedOrigins(allowlist(properties.getAllowedOrigins(), "allowed-origins"));
         }
         if (!properties.getAllowedHosts().isEmpty()) {
-            validatorBuilder.allowedHosts(properties.getAllowedHosts());
+            validatorBuilder.allowedHosts(allowlist(properties.getAllowedHosts(), "allowed-hosts"));
         }
 
         var security = validatorBuilder.build();
@@ -293,11 +294,39 @@ public class McpModernServerAutoConfiguration {
             .endpoint(properties.getEndpoint())
             .jsonMapper(jsonMapper)
             .httpHeaderValidator(headers -> {
-                security.validate(headers);
+                security.validate(new AuthorityHeaders(headers));
                 validateMediaHeaders(headers);
             })
             .contextExtractor(req -> McpModernSecurityContextSupport.extractTransportContext())
             .build();
+    }
+
+    private static List<String> allowlist(List<String> values, String property) {
+        return values.stream().map(value -> {
+            String pattern = value.strip().toLowerCase(Locale.ROOT).replaceFirst("/$", "");
+            // The SDK supports a wildcard port on a concrete authority, never a wildcard host.
+            String base = pattern.endsWith(":*") ? pattern.substring(0, pattern.length() - 2) : pattern;
+            if (base.isEmpty() || base.contains("*") || base.endsWith("://")) {
+                throw new IllegalArgumentException("mcp.modern.server." + property + " requires a concrete host");
+            }
+            return pattern;
+        }).toList();
+    }
+
+    private record AuthorityHeaders(HeaderAccessor delegate) implements HeaderAccessor {
+        @Override
+        public List<String> getHeader(String name) {
+            List<String> values = delegate.getHeader(name);
+            if (values == null || !("Host".equalsIgnoreCase(name) || "Origin".equalsIgnoreCase(name))) {
+                return values;
+            }
+            return values.stream().map(value -> value.toLowerCase(Locale.ROOT)).toList();
+        }
+
+        @Override
+        public List<String> getHeaderNames() {
+            return delegate.getHeaderNames();
+        }
     }
 
     // The SDK checks the base JSON type but ignores its parameters and Accept syntax.
