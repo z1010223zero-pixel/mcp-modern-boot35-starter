@@ -456,3 +456,15 @@ DOT023 P1 OPEN、DOT024/026 P2 OPEN、DOT025 PARTIAL：本次无release workflow
 - **DOT-026 P2 OPEN**：HealthIndicator:23–32新增对Starter TimeBoundHmacCodec的分类，但仍按可能无关的Starter配置推断宿主提供的原生SDK codec密钥来源。AutoConfiguration:94–100依旧允许宿主自有实例。要求依据实际自建实例/明确descriptor报告，外部codec未知或不显示，改变不参与实例构造的配置不得改变报告；保留内部固定/ephemeral/rotation正控。未发现密钥本身曝光。
 
 DOT023 P1、DOT024 P2 OPEN不变，发布工作流未改；DOT001–022限定VERIFIED、#1–3 CLOSED。无新增确定生产P1，未运行项目源码/触发CI/改main、Issue或release。仅维护审计记录。
+
+
+## 审核记录 039 · 2027-01-01（UTC+8） — Observation and streaming guard edge cases
+
+审核对象：main `b8dce26c9ccafbc5b33c13c18613982984b44da6`（相对038向前4、落后0，8文件）。独立模型 GPT-6.2 Astra Ultra。[CI 53148992958/job164583645297](https://github.com/z1010223zero-pixel/mcp-modern-boot35-starter/actions/runs/53148992958/job/164583645297) Temurin17，137/137（14+9+102+5+7），零失败/错误/跳过；新增 ObservationAndSecurityEdgeRealHttpTest 5/5、SyncStreamingGuardConcurrencyEdgeTest 12/12，Python harness 11/11。固定官方24/24、80 SUCCESS/0 FAILURE/0 WARNING/5 SKIPPED/1 INFO、receipt_verified=True。CI JAR SHA256前缀29ef0978f05655a5；artifacts18406115286/28859B SHA256 9f834197556ff3c2ce7ab2d02cf67c2732afc53b75d48f32cd97b069405bf640，18404734034/283616B SHA256 6e8005fe460e04dbb52219205ea5e00c38c7a77c78d5907a82dcda0a454cca92（metadata/log，未解包）。原发布tag和GitHub资产摘要不变。
+
+- McpModernObservationFilter:172–175 在第二次Servlet async周期重挂监听器。EdgeRealHttpTest 验证多周期终态、真实TCP断开及写入失败后两项Observation结束（:237–272，受控自定义fault servlet手工调用包装体，非真实SDK MCP断线全路径）；:287–317 对真实/MCP不同身份、匿名/未认证及复用worker之后的空上下文给出独立正负控制。旧观测问题的限定验收获增强，不等价任意跨线程取消、SDK终止或外部容器日志脱敏。
+- McpSyncStreamingGuard:80–87,158–162,226–229 拒绝负grace、使用纳秒等待，新增并发、队列/截止与关停边界测试通过。仍是固定本地测试；取消与等待期限不保证不合作业务任务实际终止。AutoConfiguration:283–327 规范化authority配置并拒绝不支持模式；仅声明已有合成配置/协议测试范围，不是通用反向代理信任或安全保证。
+- verify_conformance_results.py:189–195,315–321 拒空场景与非字符串状态；harness 11/11（固定负控）。固定24场景及既定允许跳过不能解释为全部协议通过。
+- **DOT-027 P2 OPEN — host root servlet mapping contract.** McpModernServerProperties:39–47 保留根路径并将重复斜线归一，AutoConfiguration:350–359 直接把该值作为Servlet映射；根路径映射具有容器默认映射语义，不等价只匹配根请求。在正常Spring MVC宿主默认业务Servlet映射相同的情况下，应明确拒绝冲突或设计并验证真正的根路径路由。EdgeTest配置断言与非根路径注册/请求测试并非实际共存证据。以真实嵌入式Boot/Tomcat同时验证MCP请求、宿主控制器和无关404，保留默认与自定义子路径正控。非默认配置的既有残余风险，未实际运行该冲突反例，不断言哪个映射先胜或生产中断。
+
+DOT025 P2 REOPENED 保持：同0.2.0 GAV的本轮生产字节前缀29ef0978f05655a5不同于已发布cfbf7f3fef25ef68，不是公共制品被覆盖；下一开发版需新SNAPSHOT/隔离、空缓存公开消费者验收。DOT023 P1、DOT024/026 P2 OPEN原门槛未改；DOT001–022限定VERIFIED，#1–3 CLOSED。仅维护审计文档，未运行源码、触发CI、修改main/Issue/release。
