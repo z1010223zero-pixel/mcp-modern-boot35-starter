@@ -1,6 +1,6 @@
 # mcp-modern-boot35-starter
 
-[![Maven Central target 0.2.0](https://img.shields.io/badge/Maven_Central-0.2.0_candidate-orange)](https://central.sonatype.com/artifact/io.github.z1010223zero-pixel/mcp-modern-boot35-starter)
+[![Maven Central 0.2.0](https://img.shields.io/badge/Maven_Central-0.2.0-brightgreen)](https://central.sonatype.com/artifact/io.github.z1010223zero-pixel/mcp-modern-boot35-starter/0.2.0)
 [![GitHub Release](https://img.shields.io/github/v/release/z1010223zero-pixel/mcp-modern-boot35-starter)](https://github.com/z1010223zero-pixel/mcp-modern-boot35-starter/releases)
 [![CI](https://img.shields.io/github/actions/workflow/status/z1010223zero-pixel/mcp-modern-boot35-starter/m0-verify.yml?label=CI)](https://github.com/z1010223zero-pixel/mcp-modern-boot35-starter/actions/workflows/m0-verify.yml)
 ![Java 17+](https://img.shields.io/badge/Java-17%2B-blue)
@@ -17,7 +17,7 @@ Expose Java methods as **stateless MCP tools at `POST /mcp`** in your Spring Boo
 
 ## 60-second Quickstart
 
-**1. Add the starter.** Until 0.2.0 is published, run `mvn -f starter/mcp-modern-boot35-starter/pom.xml -B install` from this checkout first. Add this dependency to your Java 17+ application.
+**1. Add the starter.** Version `0.2.0` is available on Maven Central. Add this dependency to your Java 17+ application.
 
 ```xml
 <dependency>
@@ -124,6 +124,7 @@ Known caveats & verified incompatibilities:
 
 ## Docs & Governance
 
+- [Local Tomcat loopback benchmarks and SSE backpressure checks](docs/BENCHMARKS.md)
 - [Enterprise migration guide for Spring AI 1.1.x and raw MCP SDK applications](docs/MIGRATION_GUIDE.md)
 - [Troubleshooting migration, HMAC rotation, SSE shutdown and Central publishing](docs/TROUBLESHOOTING.md)
 - [Architecture & Technical Choices](docs/ARCHITECTURE.md)
@@ -136,6 +137,8 @@ Known caveats & verified incompatibilities:
 - [License (Apache-2.0)](LICENSE)
 
 ## Reproducible Verification
+
+The [0.2.0 starter JAR on repo1.maven.org](https://repo1.maven.org/maven2/io/github/z1010223zero-pixel/mcp-modern-boot35-starter/0.2.0/mcp-modern-boot35-starter-0.2.0.jar) returned HTTP 200 with 58453 bytes and SHA-256 `cfbf7f3fef25ef68bc11029e40bb3ede4b51608c3135bd755f89c13b66b848cb`.
 
 Run inside an isolated environment with JDK 17 and Maven 3.8+:
 
