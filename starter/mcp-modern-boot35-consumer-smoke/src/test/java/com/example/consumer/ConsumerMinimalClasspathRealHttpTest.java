@@ -151,7 +151,11 @@ public class ConsumerMinimalClasspathRealHttpTest {
     }
 
     @Test
-    void optionalSpringSecurityAndSpringAiAreAbsentFromConsumerClasspath() {
+    void optionalIntegrationsAreAbsentFromConsumerClasspath() {
+        assertThatThrownBy(() -> Class.forName("org.springframework.boot.actuate.health.HealthIndicator"))
+            .isInstanceOf(ClassNotFoundException.class);
+        assertThatThrownBy(() -> Class.forName("org.springframework.boot.actuate.autoconfigure.health.HealthEndpointAutoConfiguration"))
+            .isInstanceOf(ClassNotFoundException.class);
         assertThatThrownBy(() -> Class.forName("org.springframework.security.core.context.SecurityContextHolder"))
             .isInstanceOf(ClassNotFoundException.class);
         assertThatThrownBy(() -> Class.forName("org.springframework.ai.tool.ToolCallbackProvider"))

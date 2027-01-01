@@ -168,7 +168,12 @@ public class McpModernServerAutoConfiguration {
         }
 
         Map<String, McpSyncTool> immutableTools = Collections.unmodifiableMap(new LinkedHashMap<>(tools));
-        return new McpSyncToolRepository() {
+        return new CountedToolRepository() {
+            @Override
+            public int toolCount() {
+                return immutableTools.size();
+            }
+
             @Override
             public ToolsPage list(McpRequestContext ctx, String cursor) {
                 return ToolsPage.of(immutableTools.values().stream().map(McpSyncTool::definition).toList());
@@ -179,6 +184,11 @@ public class McpModernServerAutoConfiguration {
                 return immutableTools.get(name);
             }
         };
+    }
+
+    // Health probes must not issue context-free list requests to application repositories.
+    interface CountedToolRepository extends McpSyncToolRepository {
+        int toolCount();
     }
 
     private static McpSyncTool applyCustomizers(McpSyncTool tool, List<McpModernToolCustomizer> customizers) {

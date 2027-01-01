@@ -34,6 +34,20 @@ This project provides a migration-friendly path so existing Spring Boot `3.5.x` 
 
 The SHA-256 of [`mcp-modern-boot35-starter-0.1.0.jar`](https://repo1.maven.org/maven2/io/github/z1010223zero-pixel/mcp-modern-boot35-starter/0.1.0/mcp-modern-boot35-starter-0.1.0.jar) is `fc8db6b5df62ba2d572eca94485178fa096077d43b692b1cbcb30bea3a8717c0`.
 
+## Actuator health (unreleased)
+
+Add `org.springframework.boot:spring-boot-starter-actuator` to the host application to
+include `mcpModern` in `/actuator/health`. Set `management.health.mcpModern.enabled=false`
+to disable just this indicator. Actuator's normal component and detail visibility settings apply.
+
+The indicator reports `UP` while the transport is running and `OUT_OF_SERVICE` when it
+stops or the streaming guard shuts down. During graceful shutdown Tomcat drains before
+the transport stops, so the final status may no longer be reachable over HTTP.
+Details include `protocol`, registered `toolCount`, `hmacMode` (`SINGLE_KEY`, `ROTATING`,
+or `EPHEMERAL_DEV`), and guard counters (`maxConcurrency`, `active`, `queued`) when present.
+Custom repositories or codecs can leave the count or mode unavailable, in which case
+the field is omitted. No keys, hashes, or tool names are returned.
+
 ## Verified Dependency Matrix (Zero Boot BOM Overrides)
 
 Without overriding Spring Boot `3.5.16`'s parent BOM:

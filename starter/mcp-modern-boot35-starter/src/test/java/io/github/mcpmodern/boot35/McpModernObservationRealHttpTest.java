@@ -19,6 +19,9 @@ import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.autoconfigure.EnableAutoConfiguration;
+import org.springframework.boot.actuate.autoconfigure.observation.ObservationAutoConfiguration;
+import org.springframework.boot.actuate.autoconfigure.observation.web.servlet.WebMvcObservationAutoConfiguration;
+import org.springframework.boot.actuate.autoconfigure.security.servlet.ManagementWebSecurityAutoConfiguration;
 import org.springframework.boot.autoconfigure.security.servlet.SecurityAutoConfiguration;
 import org.springframework.boot.builder.SpringApplicationBuilder;
 import org.springframework.boot.web.servlet.FilterRegistrationBean;
@@ -177,8 +180,14 @@ class McpModernObservationRealHttpTest {
         final AtomicBoolean bodyFinished = new AtomicBoolean(false);
     }
 
+    // These fixtures control the registry and assert exact observation counts, including no registry.
+    @java.lang.annotation.Retention(java.lang.annotation.RetentionPolicy.RUNTIME)
+    @EnableAutoConfiguration(exclude = {SecurityAutoConfiguration.class, ManagementWebSecurityAutoConfiguration.class,
+        ObservationAutoConfiguration.class, WebMvcObservationAutoConfiguration.class})
+    private @interface EnableTestAutoConfiguration {}
+
     @Configuration
-    @EnableAutoConfiguration(exclude = {SecurityAutoConfiguration.class})
+    @EnableTestAutoConfiguration
     static class ObservedStarterApp {
 
         @Bean
@@ -303,7 +312,7 @@ class McpModernObservationRealHttpTest {
     }
 
     @Configuration
-    @EnableAutoConfiguration(exclude = {SecurityAutoConfiguration.class})
+    @EnableTestAutoConfiguration
     static class NoRegistryStarterApp {
         @Bean
         McpSyncTool minimalTool(McpJsonMapper jsonMapper) {
@@ -320,7 +329,7 @@ class McpModernObservationRealHttpTest {
     }
 
     @Configuration
-    @EnableAutoConfiguration(exclude = {SecurityAutoConfiguration.class})
+    @EnableTestAutoConfiguration
     static class DisabledServerWithRegistryApp {
         @Bean
         ObservationRegistry observationRegistry() {
@@ -329,7 +338,7 @@ class McpModernObservationRealHttpTest {
     }
 
     @Configuration
-    @EnableAutoConfiguration(exclude = {SecurityAutoConfiguration.class})
+    @EnableTestAutoConfiguration
     static class CustomToolRepositoryApp {
         @Bean
         RecordingObservationHandler recordingHandler() {
@@ -373,7 +382,7 @@ class McpModernObservationRealHttpTest {
      * early-cancel-before-stream-body Servlet endpoints for deterministic DOT-013 verification.
      */
     @Configuration
-    @EnableAutoConfiguration(exclude = {SecurityAutoConfiguration.class})
+    @EnableTestAutoConfiguration
     static class AsyncFaultHarnessApp {
 
         @Bean
@@ -482,7 +491,7 @@ class McpModernObservationRealHttpTest {
      * verifying DOT-016 deterministic start/stop for both abandoned and executed streaming tool bodies.
      */
     @Configuration
-    @EnableAutoConfiguration(exclude = {SecurityAutoConfiguration.class})
+    @EnableTestAutoConfiguration
     static class HostReplacedFilterApp {
 
         @Bean
