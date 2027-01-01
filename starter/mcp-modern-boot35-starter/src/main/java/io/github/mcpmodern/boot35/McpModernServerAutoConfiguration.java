@@ -167,7 +167,8 @@ public class McpModernServerAutoConfiguration {
     // SDK 2.2.1 signs exp but has no issuedAt. With a shared TTL, issuedAt = exp - ttl.
     record TimeBoundHmacCodec(HmacRequestStateCodec delegate, long ttlMillis, Clock clock)
             implements RequestStateCodec {
-        private static final ObjectMapper JSON = new ObjectMapper();
+        private static final ObjectMapper JSON = new ObjectMapper()
+            .enable(DeserializationFeature.FAIL_ON_TRAILING_TOKENS);
 
         @Override
         public String seal(McpRequestContext context, String state) {
@@ -176,6 +177,10 @@ public class McpModernServerAutoConfiguration {
 
         @Override
         public String open(McpRequestContext context, String token) {
+            // The SDK emits unpadded Base64URL but its decoder also accepts padding.
+            if (token == null || token.indexOf('=') >= 0) {
+                return null;
+            }
             String state = delegate.open(context, token);
             if (state == null) {
                 return null;
