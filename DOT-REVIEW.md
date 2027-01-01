@@ -477,3 +477,15 @@ DOT025 P2 REOPENED 保持：同0.2.0 GAV的本轮生产字节前缀29ef0978f0565
 - AutoConfiguration:368–387 采用NEW→RUNNING→CLOSED原子状态，避免不可重开transport被标记可用。LifecycleAndHealthEdgeRealHttpTest:114–138 实际HTTP两配置模式验证空工具列表200、重复顺序stop与回调、stop后再次start不可恢复、tools/list 503且健康OUT_OF_SERVICE。限定通过：需要新应用上下文才能重新开启，未覆盖任意并发启停、在途请求排空/不合作任务停止或异常关闭回调。过期状态对照与guard终止后的健康变化、合成错误映射/有序customizer及健康字段检查亦通过固定测试；自定义codec归属未改。
 - OrderMcpConfig:88–100加batchId schema约束；OrderServiceMigrationDemoRealHttpTest:358–401 实际HTTP/SDK验证分析员允许导出、无写权限、业务字段错误的权限优先和数据库不增行，缺失、数字、纯空格batchId均工具错误且无进度事件。新增配置边界及UTF-8长度正负控、健康字段有限保密检查通过；不等价于所有Unicode输入或生产认证上线。
 - DOT023 P1、DOT024/026/027 P2 OPEN均维持（发布封存/批准SHA、自定义codec归属、宿主根映射均未修改）。DOT025 P2 REOPENED：生产变更仍为0.2.0，同GAV JAR前缀381344f0ab923554与已发布cfbf7f3fef25ef68不一致，尚需新SNAPSHOT/隔离与独立公开消费者验收，并非已发布制品被覆盖。DOT001–022仍限定VERIFIED、#1–3 CLOSED。本轮无新确定P1/P2。仅更新审计文档，未执行项目、触发CI、改main/Issue/release。
+
+
+## 审核记录 041 · 2027-01-02（UTC+8） — Codec and release verification boundaries
+
+审核对象：main `35364acff02c709fb89492048e2669a8f26dd8fb`（相对040向前2、落后0，4文件）。独立模型 GPT-6.2 Astra Ultra。[CI53183985187/job164693887951](https://github.com/z1010223zero-pixel/mcp-modern-boot35-starter/actions/runs/53183985187/job/164693887951) Temurin17，152/152（14+9+113+5+11），零失败/错误/跳过；新增CodecAdversarialTest 7/7。原Python conformance harness 11/11，官方固定24/24、80 SUCCESS/0 FAILURE/0 WARNING/5 SKIPPED/1 INFO，receipt_verified=True。构建0.2.0主JAR前缀4ede8874122143e2。artifacts18419388527/28882B SHA256 0b6d90f286fa8c0c431f296d0b21e474b10bcd6c8d5b2458bc43e9a29d1980df、18419383424/284911B SHA256 65b06e89f754462d07b8ed9abd185ea10cd11619276372f2062b1df5f9d85158（元数据未解包）。两公开版本资产摘要不变。
+
+- AutoConfiguration:168–195拒非规范padding及认证后带多余JSON的输入；CodecAdversarialTest:54–156验证主密钥与四旧密钥、1ms时间边界、完整身份、JSON负控及8×100并发往返和身份隔离。限定同JVM、固定时钟与模拟context测试，不是跨进程、所有编码、时钟偏差或业务幂等验收。
+- DOT023 P1仍OPEN。verify_release_artifacts.py:95–119,225–246强化主JAR缺失时receipt=false，新增可选四个非空签名旁文件检查；该检查仅存在性，不校验签名真实性，核对的是源pom.xml而非最终staged POM字节。release.yml:110–118,169–170仍在后续deploy前核验，且没有调用该选项。原最终发布字节封存、上传对应关系及替换负控未完成；并无本次实际错误发布证据。
+- **DOT-028 P2 OPEN — wire release/BOM regression suite into CI.** 新scripts/test_release_and_bom_scripts.py:32–99,110–131含7个发布验证和4个BOM用例；m0-verify.yml:34–36,63–73,105–112只执行原脚本self-test及conformance harness。本次日志“Ran 11 tests”对应后者，不是新增套件的回执；不能给新用例计通过或失败。应从仓库根显式执行 `python3 -m unittest -v scripts.test_release_and_bom_scripts`，在CI核对两类11个具名测试并确保任一失败阻断；保留既有harness单独验收。
+- DOT025 P2 REOPENED：当前同0.2.0 GAV JAR前缀4ede8874122143e2不同于已发布cfbf7f3fef25ef68，仍需开发坐标隔离和独立公开消费者验收，不代表公开版本被覆盖。DOT024/026/027原OPEN门槛不变；DOT001–022限定VERIFIED、#1–3 CLOSED。暂无本差异新增确定生产P1。
+
+仅维护审计文档，未执行源码/API、触发CI、修改main/Issue/release。
