@@ -489,3 +489,15 @@ DOT025 P2 REOPENED 保持：同0.2.0 GAV的本轮生产字节前缀29ef0978f0565
 - DOT025 P2 REOPENED：当前同0.2.0 GAV JAR前缀4ede8874122143e2不同于已发布cfbf7f3fef25ef68，仍需开发坐标隔离和独立公开消费者验收，不代表公开版本被覆盖。DOT024/026/027原OPEN门槛不变；DOT001–022限定VERIFIED、#1–3 CLOSED。暂无本差异新增确定生产P1。
 
 仅维护审计文档，未执行源码/API、触发CI、修改main/Issue/release。
+
+
+## 审核记录 042 · 2027-01-02（UTC+8） — HTTP framing and context cleanup
+
+审核对象：main `79776967cb563078499cd7ebfaafac9ef129a2c3`（相对041向前4、落后0，4文件）。独立模型 GPT-6.2 Astra Ultra。[CI53192190708/job164719880856](https://github.com/z1010223zero-pixel/mcp-modern-boot35-starter/actions/runs/53192190708/job/164719880856) Temurin17，172/172（14+9+133+5+11）零失败/错误/跳过；新真实HTTP矩阵12/12、上下文及错误边界8/8。原Python harness11/11，固定官方24/24、80 SUCCESS/0 FAILURE/0 WARNING/5 SKIPPED/1 INFO、receipt_verified=True。构建0.2.0 JAR前缀ae0d2fc35373e874；artifacts18423185453/289195B SHA256 457075b6ddd32570659ae434333341319bd2f3ad7c9e84974e920864beaad5f9、18423030868/28884B SHA256 d5eabc9c2810d2f872bec0f01294ae21dd8b2d12a1a3ea49a9b03a8c606f13f4（元数据未解包）。两公开版本资产摘要未变。
+
+- SecurityContextSupport:140–158 把快照读取置于清理边界内；SecurityContextAndErrorMapperEdgeTest:39–116 验证同一worker嵌套异常恢复、快照失败后清空、原调用者身份与空authorities保留；:118–164 验证深层/循环异常的既有映射语义。限定合成身份/固定worker，不是任意Authentication可变对象的深拷贝或全生产容器覆盖。
+- AutoConfiguration:349–439 增加UTF-8与HTTP framing检验；ConcurrentAndContentNegotiationRealHttpTest:112–184 验证默认真实Tomcat下分块合法多字节、两种charset拒绝、非POST 405/Allow、空体、非法UTF-8不触发业务及超限Content-Length 413；:248–294 交错两个SSE、三个身份的MRTR恢复和错误身份拒绝、active 2→1→0。仅固定合成样本和同一容器；未覆盖所有UTF-8分片/非阻塞读取、跨进程时钟或业务幂等。
+- **DOT-029 P2 OPEN — host replacement integration.** 新framing的生效范围需与实际MCP Servlet注册一致；应自动绑定实际注册，或启动时明确拒绝不支持的覆盖配置。验收：真实嵌入式Tomcat中非默认宿主注册名、普通MVC路由隔离及默认配置正对照。现有默认/MCP路径测试通过，不代表任意宿主替换已验收。静态风险，未运行反例，未观察实际故障或安全事件。
+- DOT023 P1、DOT024/026/027/028 P2 OPEN门槛不变；新增release/BOM回归仍未接入CI。DOT025 REOPENED：同0.2.0 GAV的新JAR前缀ae0d2fc35373e874与公开cfbf7f3fef25ef68不同，需开发坐标隔离及独立干净公开消费者验收，非已发布制品被覆盖。DOT001–022仍限定VERIFIED、#1–3 CLOSED。
+
+仅维护审计文档，未执行源码、触发CI、改main/Issue/release。
