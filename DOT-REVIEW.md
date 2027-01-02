@@ -559,3 +559,14 @@ DOT025 P2 REOPENED 保持：同0.2.0 GAV的本轮生产字节前缀29ef0978f0565
 - DOT024/026/027/029 P2 OPEN、DOT025 REOPENED，0.2.0 GAV新主JAR仍异于公开制品，不代表已发布版本被覆盖。DOT001–022限定VERIFIED、#1–3 CLOSED；无新增独立确定P1/P2。
 
 仅维护审计文档，未执行项目、触发CI、改main/Issue/release。
+
+
+## 审核记录 048 · 2027-01-02（UTC+8） — Observation lifecycle and transport security context
+
+审核对象：main `88224d1e3e46540494d0bdd0dff17daf3d0fdfaa`（相对047向前2、落后0，4文件）。独立模型 GPT-6.2 Astra Ultra。[CI53281021772/job165003537809](https://github.com/z1010223zero-pixel/mcp-modern-boot35-starter/actions/runs/53281021772/job/165003537809) Temurin17，223/223（14+9+178+5+17），零失败/错误/跳过；新增McpModernObservationFilterAndSecurityContextMatrixTest 7/7。Python conformance harness 16/16；固定24/24场景，80 SUCCESS/0 FAILURE/0 WARNING/5 SKIPPED/1 INFO，最终receipt_verified=True（前置False）。主JAR前缀e13ae88316741de0。artifacts18458926716/28885B SHA256 89723f724106ce7dff76f1f6eb2c0d8cb84e8199b7f395fbfc11219f5d652802、18458522795/290771B SHA256 af6ce298e9ffd97d929a5fe72b751f6d2cd506833064e851b713702667476337（元数据、日志，未解包）；v0.2.0公开tag不变。
+
+- McpModernObservationFilter:86–103 同请求重入及ASYNC/ERROR再分发避免重复观测；:148–195 首失败category作为outcome共同来源，二次注册失败走单次结束。MatrixTest:59–96 同请求与独立嵌套请求、REQUEST-only注册及模拟分发；:98–124 已提交202仍记录SERVER_ERROR、调用者原异常与观测标记分离；:127–159 两种顺序、再注册失败、重复完成（手动MockAsyncContext，并非真实Tomcat竞争/断线）；:161–177 256种合成输入固定五项低基数tag、不产生高基数tag，仅覆盖该输入分布。
+- McpModernSecurityContextSupport:69–75,141–158 Spring Security在场且transport为空时，调用内不继承环境身份、结束恢复。MatrixTest:180–220 使用两线程屏障、嵌套调用恢复、一成功一异常、结束无认证；:197,213 原Authentication对象与原credentials仍在，不是凭据擦除、跨进程或真实HTTP验证。
+- DOT023 P1及DOT024/026/027/028/029 P2 OPEN、DOT025 REOPENED，关键发布链、配置及24项release/BOM/docs测试CI门槛未改变；新0.2.0 GAV字节依然不同于既有公开版本，非公开版本被覆盖。DOT001–022限定VERIFIED、#1–3 CLOSED；无独立确认的新P1/P2。
+
+仅维护审计文档，未执行项目、下载产物复算、触发CI、改main/Issue/release。
