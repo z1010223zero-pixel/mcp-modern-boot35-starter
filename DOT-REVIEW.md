@@ -570,3 +570,14 @@ DOT025 P2 REOPENED 保持：同0.2.0 GAV的本轮生产字节前缀29ef0978f0565
 - DOT023 P1及DOT024/026/027/028/029 P2 OPEN、DOT025 REOPENED，关键发布链、配置及24项release/BOM/docs测试CI门槛未改变；新0.2.0 GAV字节依然不同于既有公开版本，非公开版本被覆盖。DOT001–022限定VERIFIED、#1–3 CLOSED；无独立确认的新P1/P2。
 
 仅维护审计文档，未执行项目、下载产物复算、触发CI、改main/Issue/release。
+
+
+## 审核记录 049 · 2027-01-02（UTC+8） — Streaming drain and tool bridge concurrency
+
+审核对象：main `7f5a5eefaf8c1a0e0731ba97af97c81459499a84`（相对048向前4、落后0，10文件）。独立模型 GPT-6.2 Astra Ultra。[CI53288602282/job165027621633](https://github.com/z1010223zero-pixel/mcp-modern-boot35-starter/actions/runs/53288602282/job/165027621633) Temurin17，226/226（14+9+181+5+17），零失败/错误/跳过；新增真实HTTP bridge/customizer 1/1、drain/shutdown 2/2。Python conformance harness 16/16；固定24/24场景，80 SUCCESS/0 FAILURE/0 WARNING/5 SKIPPED/1 INFO，最终receipt_verified=True（前置False）。主JAR前缀c39dc0fdaf8a326e。artifact18461617746/292406B SHA256 eaf5db447e75c9e386503681cbe5efba75bc4dd71acaa58862ff8c556a656c0d、18461268505/28851B SHA256 af08dc666f4d4e04ac2dfcbb898bff3720f0f4e4430288a8d182000a0c356bda（元数据、日志，未解包）。公开0.2.0不变。
+
+- McpModernStreamingDrainAndShutdownRealHttpTest:113–225 真实Tomcat 2活跃+2排队，context关闭中直接health indicator为OUT_OF_SERVICE、lifecycle仍运行、guard未关闭，释放gate后四请求成功、终止；强停后真实/actuator/health 503。408/429/503是独立probe端点，MCP错误实际HTTP200 SSE isError；真实HTTP有限合成受控排空/合作式中断，不证明任意业务回调、所有调度竞争或整个集群终止。McpSyncStreamingGuard:159–165,187–192补强worker入口/中断错误；不是原子业务启动与取消保证。Transport lifecycle:478–486 finally调用server close，未做transport close异常故障注入。
+- McpModernBridgeAndCustomizerConcurrencyRealHttpTest:121–171 同上下文native/bridge各4有效调用+各1坏JSON，8调用重叠，HTTP ID/内容对应、wrapper进出顺序、有限公开错误及观测断言；坏JSON HTTP400 -32700，非全部协议错误或跨节点验证。DefaultMcpToolErrorMapper:49–55拦ISO控制字，BridgeAutoConfiguration使用固定ObjectWriter；无任意业务错误自动脱敏保证。有关缺失transport快照的既有guard回退与同步helper区别，当前有明确调用线程身份传播说明，但无默认HTTP错误身份实证；建议明确契约并增加合成负控，不新立缺陷。
+- DOT023 P1及DOT024/026/027/028/029 P2 OPEN、DOT025 REOPENED，发布链与未执行24项release/BOM/docs具名测试门槛不变；main测试制品仍同0.2.0 GAV不同字节，不代表公开版本被覆盖。DOT001–022限定VERIFIED、#1–3 CLOSED；本轮无新确认P1/P2。
+
+仅维护审计文档，未执行项目、下载产物复算、触发CI、改main/Issue/release。
