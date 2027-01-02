@@ -1,6 +1,6 @@
 # Release Readiness Checklist (`mcp-modern-boot35-starter`)
 
-> **Version `0.1.0` is published on Maven Central.** See the [dependency and published JAR checksum](../README.md#maven-dependency).
+> See the [Maven dependency in the Quickstart](../README.md#60-second-quickstart).
 >
 > **Strict Policy**: No automated publishing, Maven Central upload, GitHub Release publication, or git tag pushing is permitted. Packaging metadata, embedded `META-INF/LICENSE` in all 3 JARs, reproducible timestamps, `scripts/verify_release_artifacts.py`, opt-in `-Prelease` profile, and manual `workflow_dispatch`-only `.github/workflows/release.yml` are complete for `io.github.z1010223zero-pixel:mcp-modern-boot35-starter:0.1.0`.
 
