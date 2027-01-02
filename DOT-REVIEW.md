@@ -523,3 +523,15 @@ DOT025 P2 REOPENED 保持：同0.2.0 GAV的本轮生产字节前缀29ef0978f0565
 - DOT023 P1、DOT024/026/027/029 P2 OPEN和DOT025 REOPENED均维持。主JAR同0.2.0 GAV仍异于已发布cfbf7f3fef25ef68，非公共制品被覆盖；既有发布封存、批准SHA、自定义归属/路径边界仍待验。DOT001–022限定VERIFIED、#1–3 CLOSED，无新增确定P1/P2。
 
 仅维护审计文档，未执行项目、触发CI、改main/Issue/release。
+
+
+## 审核记录 045 · 2027-01-02（UTC+8） — Async listener, null outcome and media boundary cases
+
+审核对象：main `e31edc75cc98d0e6f34cd60520ed588dff4f1055`（相对044向前4、落后0，6文件）。独立模型 GPT-6.2 Astra Ultra。[CI53232256521/job164847828382](https://github.com/z1010223zero-pixel/mcp-modern-boot35-starter/actions/runs/53232256521/job/164847828382) Temurin17，188/188（14+9+149+5+11）零失败/错误/跳过，新增两个edge类各2/2。原Python conformance harness 11/11，固定24/24官方场景，80 SUCCESS/0 FAILURE/0 WARNING/5 SKIPPED/1 INFO，receipt_verified=True。构建0.2.0 JAR前缀cff83ba33e4ece45，与044及公开版不同。artifacts18439365322/28870B SHA256 d45b708b7ecce5eb97c2b910fafd0c4ce125da65d174007ea689fbd61048012c、18438747210/289572B SHA256 3868d69c1f591a3b6581125344206251b3c188a64c1843cfc705eed633dcf312（元数据、日志，未解包）。两公开发布资产摘要不变。
+
+- McpModernObservationFilter:103–126,139–158 兜住首轮监听注册IllegalStateException并走同步收尾；McpModernFilterAndStreamingGuardEdgeTest:22–75 动态代理模拟isAsyncStarted=true、getAsyncContext抛错、已提交200，断言cleanup、无error、观测停止与SUCCESS。不是实际Tomcat竞态复现、回调恰好一次或异步第二周期注册验证。
+- McpSyncStreamingGuard:109–150,165–170 五个入口空任务提前拒绝，空返回交给error mapper；新EdgeTest:78–108 验证默认mapper输出及关闭后拒绝。Duration.ZERO按194–196回退默认时限，非零时限性能测试。限定直接guard调用及默认mapper，而非任意自定义mapper或真实HTTP。
+- McpModernServerAutoConfiguration:350–370 处理缺失Content-Type列表与缺失/空Accept列表；McpModernMediaHeaderAndUtf8EdgeTest:38–64 直接HeaderAccessor检查缺失/多值CT、UTF16、非法或缺失Accept，未显式测试空Accept列表或实际HTTP。:67–96 模拟Servlet逐字节读取合法多字节和EOF截断；非真实TCP分片、非完整/MCP端到端。既有真实HTTP验收范围不变。
+- DOT023 P1、DOT024/026/027/028/029 P2 OPEN，DOT025 REOPENED；发布封存/批准SHA、15项发布/BOM/文档测试CI接线、非默认Servlet注册名/根路径等待验。主JAR与同GAV公开制品不同，非公共制品被覆盖。DOT001–022限定VERIFIED、#1–3 CLOSED；无新增确定P1/P2。
+
+仅维护审计文档，未执行项目、触发CI、改main/Issue/release。
