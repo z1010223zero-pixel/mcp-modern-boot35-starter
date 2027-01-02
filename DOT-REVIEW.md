@@ -501,3 +501,14 @@ DOT025 P2 REOPENED 保持：同0.2.0 GAV的本轮生产字节前缀29ef0978f0565
 - DOT023 P1、DOT024/026/027/028 P2 OPEN门槛不变；新增release/BOM回归仍未接入CI。DOT025 REOPENED：同0.2.0 GAV的新JAR前缀ae0d2fc35373e874与公开cfbf7f3fef25ef68不同，需开发坐标隔离及独立干净公开消费者验收，非已发布制品被覆盖。DOT001–022仍限定VERIFIED、#1–3 CLOSED。
 
 仅维护审计文档，未执行源码、触发CI、改main/Issue/release。
+
+
+## 审核记录 043 · 2027-01-02（UTC+8） — Spring AI schema and AOP real HTTP matrix
+
+审核对象：main `911846c4b507740c3c3fdbace2aa79a39e7a63bd`（相对042向前2、落后0，1个新增测试文件252行，生产及工作流不变）。独立模型 GPT-6.2 Astra Ultra。[CI53220151014/job164808574840](https://github.com/z1010223zero-pixel/mcp-modern-boot35-starter/actions/runs/53220151014/job/164808574840) Temurin17，179/179（14+9+140+5+11）零失败/错误/跳过；新增McpModernSpringAiSchemaAndAopEdgeRealHttpTest 7/7。原Python conformance harness 11/11，固定24/24官方场景、80 SUCCESS/0 FAILURE/0 WARNING/5 SKIPPED/1 INFO、receipt_verified=True。构建0.2.0 JAR前缀ae0d2fc35373e874与042一致。artifacts18433766377/289195B SHA256 51c6ce42d2e963bfbddc36f3d883f1bff5c895244f152bc68028bbe1b1029b13、18432354705/28851B SHA256 36d7794b5d0267799befc83f0c3be287241c5ec9015b7a55146ffd2b647aaa7e（元数据、日志，未解包）。两公开tag及GitHub资产摘要不变。
+
+- 新Test:132–154 两个Spring AI provider重名启动拒绝的具体根因，真实HTTP列表与同运行时Spring AI工具定义等值，并独立验证shipment必填、note字符串、mode枚举、lines数组及嵌套integer；:157–193 真调用验证可选字段省略/存在、六种非法参数形状与绑定整数溢出后的固定公开错误。:182–185非法参数断言错误及字段，未独立计数callback是否执行；:246–250辅助方法非完整严格wire验证（该项有既有独立专测）。
+- :196–219 分别验证JDK动态代理与CGLIB代理，真实/MCP请求权限拒绝、写入后业务异常回滚、成功提交，独立H2查询逐项0/0/1。:96–101采用显式选择的接口Method及callback，不能泛化为任意自动扫描的代理兼容。非迁移前后同一业务应用独立对照，也未证明所有Spring AI schema或数据库环境。
+- DOT023 P1、DOT024/026/027/028/029 P2 OPEN和DOT025 REOPENED不变；本轮测试文件不改变发布封存、批准SHA、路径/注册名与codec归属或CI回归接线。主JAR同0.2.0 GAV仍异于已发布cfbf7f3fef25ef68，非公共制品被覆盖。DOT001–022限定VERIFIED、#1–3 CLOSED。无新增确定生产P1/P2。
+
+仅维护审计文档，未执行项目、触发CI、改main/Issue/release。
