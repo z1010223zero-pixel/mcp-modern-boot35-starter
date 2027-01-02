@@ -546,3 +546,16 @@ DOT025 P2 REOPENED 保持：同0.2.0 GAV的本轮生产字节前缀29ef0978f0565
 - DOT023 P1、DOT024/026/027/028/029 P2 OPEN、DOT025 REOPENED；新增16项conformance具名测试与未接CI的15项release/BOM/docs测试不同，不改变原验收缺口。主JAR同0.2.0 GAV仍异于已公开资产，非公开制品被覆盖。DOT001–022限定VERIFIED、#1–3 CLOSED；无新增确定P1/P2。
 
 仅维护审计文档，未执行项目、触发CI、改main/Issue/release。
+
+
+## 审核记录 047 · 2027-01-02（UTC+8） — Release verifier, codec and tool error boundaries
+
+审核对象：main `ed7c3735475751918beab92e33b22d14a8e7fabe`（相对046向前4、落后0，8文件）。独立模型 GPT-6.2 Astra Ultra。[CI53257792079/job164929568455](https://github.com/z1010223zero-pixel/mcp-modern-boot35-starter/actions/runs/53257792079/job/164929568455) Temurin17，216/216（14+9+171+5+17），零失败/错误/跳过；新增McpModernToolCustomizerAndErrorMapperMatrixTest 13/13、McpModernCodecConcurrencyAndHealthBoundaryTest 9/9。Python conformance harness 16/16；固定24/24场景，80 SUCCESS/0 FAILURE/0 WARNING/5 SKIPPED/1 INFO，最终receipt_verified=True（前置False）。主JAR前缀0cbcefb8d9dea578。artifacts18450200009/289972B SHA256 57ea70aa684979d5ad39aa926c94a455b4f960ff175f569646293ca8aa24a48c、18449413224/28855B SHA256 43be33aeddeafdd992e026dbbffb283979f63048bf56c40af26424b6d6a94ff5（元数据、日志，未解包）。公开资产摘要不变。
+
+- **DOT023 P1 OPEN（部分改进）**：verify_release_artifacts.py:111–128签名模式要求staged POM并核GAV，四.asc非空；:162–172拒绝重复ZIP条目；:248–258校验四个checksum sidecars时使用staged POM（若存在），但:130–139,285–296,471–477 manifest/SHA256SUMS仍使用源pom.xml。例如同GAV、仅XML注释差异的合成两个POM，验证对象与清单对象可不同。应统一最终发布实体/清单并在部署前校验封存字节；release.yml:110–118至170仍是验后重新构建部署，非最终工件发布证明。没有证据公开制品被覆盖或替换，也不等于签名信任验证。
+- **DOT028 P2 OPEN**：scripts/test_release_and_bom_scripts.py 已增至24个具名测试（4 docs+12 release+8 BOM），m0-verify.yml:34–36,63–73,105及release.yml:75–86,94–105仍仅运行两个脚本self-test及另一文件conformance 16项。建议接入该24项具名套件并确认独立失败门槛。verify_bom_versions.py:34–116改进BOM/CRLF、非法坐标及Boot/SDK版本检查；正常CI真实树可通过，但新增具名负例未在该CI运行。
+- DefaultMcpToolErrorMapper:37–55 对allowlist空白/CR/LF回退统一公开错误并保留cause检查；新MatrixTest:26–56,76–106,111–140有限合成异常、顺序/来源/重名及直接handler调用的同步、流式观测清理，不是真实HTTP或任意异常内容脱敏证明。
+- McpModernServerAutoConfiguration:166–176,190–215 已认证签名编码规范化及既有时钟约束；新CodecConcurrencyAndHealthBoundaryTest:79–151同JVM24×64、两种轮换配置、固定钟边界、有限Unicode/大状态与编码负控；:154–213同上下文guard运行+排队1+1，12并发健康读取/回收/停机，非跨集群、任意负载或实际HTTP Actuator端点验收。HMAC是完整性验证，非加密或通用防重放。
+- DOT024/026/027/029 P2 OPEN、DOT025 REOPENED，0.2.0 GAV新主JAR仍异于公开制品，不代表已发布版本被覆盖。DOT001–022限定VERIFIED、#1–3 CLOSED；无新增独立确定P1/P2。
+
+仅维护审计文档，未执行项目、触发CI、改main/Issue/release。
