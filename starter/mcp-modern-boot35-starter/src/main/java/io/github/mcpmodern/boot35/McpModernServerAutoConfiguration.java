@@ -347,9 +347,9 @@ public class McpModernServerAutoConfiguration {
     }
 
     // The SDK checks the base JSON type but ignores its parameters and Accept syntax.
-    private static void validateMediaHeaders(HeaderAccessor headers) throws ServerTransportSecurityException {
+    static void validateMediaHeaders(HeaderAccessor headers) throws ServerTransportSecurityException {
         List<String> types = headers.getHeader("Content-Type");
-        if (types.size() != 1) {
+        if (types == null || types.size() != 1) {
             throw new ServerTransportSecurityException(415, "Expected one Content-Type");
         }
         try {
@@ -361,7 +361,10 @@ public class McpModernServerAutoConfiguration {
             throw new ServerTransportSecurityException(415, "Invalid Content-Type");
         }
         try {
-            MediaType.parseMediaTypes(headers.getHeader("Accept"));
+            List<String> accepts = headers.getHeader("Accept");
+            if (accepts != null && !accepts.isEmpty()) {
+                MediaType.parseMediaTypes(accepts);
+            }
         } catch (IllegalArgumentException invalid) {
             throw new ServerTransportSecurityException(400, "Invalid Accept");
         }

@@ -14,6 +14,7 @@ All notable changes to `mcp-modern-boot35-starter` are documented in this file.
 - Use nanosecond waits in `McpSyncStreamingGuard` to preserve sub-millisecond deadlines and saturate very large durations without overflow. Reject negative shutdown grace periods.
 - Reject blank export `batchId` values during input validation in the order demo.
 - Guard `McpModernObservationFilter` against `IllegalStateException` when async completes before listener registration, fail fast on `null` work in `McpSyncStreamingGuard`, and sanitize `null` streaming tool outcomes.
+- Guard `validateMediaHeaders` against `null` `Content-Type` (`415`) and `null`/empty `Accept` header lists instead of throwing `NullPointerException`.
 
 ## [0.2.0] - 2027-01-01
 
