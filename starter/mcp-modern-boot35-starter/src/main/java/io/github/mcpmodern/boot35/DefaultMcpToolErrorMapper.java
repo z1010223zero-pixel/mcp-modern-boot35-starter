@@ -49,7 +49,7 @@ public class DefaultMcpToolErrorMapper implements McpToolErrorMapper {
         }
         if (businessMatch != null) {
             String msg = businessMatch.getMessage();
-            if (msg == null || msg.isBlank() || msg.contains("\r") || msg.contains("\n")) {
+            if (msg == null || msg.isBlank() || msg.chars().anyMatch(Character::isISOControl)) {
                 return PUBLIC_BUSINESS_ERROR_PREFIX + "business rule rejected";
             }
             return PUBLIC_BUSINESS_ERROR_PREFIX + msg;

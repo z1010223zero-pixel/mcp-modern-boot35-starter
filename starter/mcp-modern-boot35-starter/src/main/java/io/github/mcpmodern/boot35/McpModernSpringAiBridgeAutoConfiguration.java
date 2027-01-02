@@ -63,6 +63,8 @@ public class McpModernSpringAiBridgeAutoConfiguration {
             McpJsonMapper jsonMapper,
             ObjectMapper objectMapper,
             McpToolErrorMapper errorMapper) {
+        // Share a fixed serialization configuration across calls, never request data.
+        var argumentWriter = objectMapper.writer();
         List<McpSyncTool> bridgedTools = new ArrayList<>();
         for (ToolCallbackProvider provider : providers) {
             for (ToolCallback callback : provider.getToolCallbacks()) {
@@ -76,7 +78,7 @@ public class McpModernSpringAiBridgeAutoConfiguration {
                         String result = McpModernSecurityContextSupport.runWithTransportSecurityContext(
                             ctx.transportContext(),
                             () -> {
-                                String argsJson = objectMapper.writeValueAsString(
+                                String argsJson = argumentWriter.writeValueAsString(
                                     req.arguments() != null ? req.arguments() : Map.of());
                                 return callback.call(argsJson);
                             });

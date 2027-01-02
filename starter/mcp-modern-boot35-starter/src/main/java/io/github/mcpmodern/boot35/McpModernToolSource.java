@@ -12,5 +12,9 @@ import java.util.List;
 @FunctionalInterface
 public interface McpModernToolSource {
 
+    /**
+     * Supply tools for registration. The server applies the same customizers as for native tool
+     * beans and may invoke each registered handler concurrently across requests.
+     */
     List<McpSyncTool> getTools();
 }
