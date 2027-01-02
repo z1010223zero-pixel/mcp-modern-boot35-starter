@@ -13,6 +13,7 @@ All notable changes to `mcp-modern-boot35-starter` are documented in this file.
 - Keep the transport's `SmartLifecycle` stopped after graceful close. Calling `start()` again cannot restore readiness without a new application context.
 - Use nanosecond waits in `McpSyncStreamingGuard` to preserve sub-millisecond deadlines and saturate very large durations without overflow. Reject negative shutdown grace periods.
 - Reject blank export `batchId` values during input validation in the order demo.
+- Guard `McpModernObservationFilter` against `IllegalStateException` when async completes before listener registration, fail fast on `null` work in `McpSyncStreamingGuard`, and sanitize `null` streaming tool outcomes.
 
 ## [0.2.0] - 2027-01-01
 

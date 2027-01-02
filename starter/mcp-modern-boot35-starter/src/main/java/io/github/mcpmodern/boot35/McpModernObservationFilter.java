@@ -105,8 +105,12 @@ public class McpModernObservationFilter implements Filter {
         try (Observation.Scope ignored = observation.openScope()) {
             chain.doFilter(request, response);
             if (httpReq.isAsyncStarted()) {
-                attachAsyncListener(httpReq, httpRes, observation, cleanups);
-                asyncAttached = true;
+                try {
+                    attachAsyncListener(httpReq, httpRes, observation, cleanups);
+                    asyncAttached = true;
+                } catch (IllegalStateException asyncCompleted) {
+                    // Async completed before listener registration; finishSync closes the observation cleanly.
+                }
             }
         } catch (Throwable ex) {
             thrown = ex;
