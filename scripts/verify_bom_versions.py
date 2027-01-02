@@ -32,7 +32,15 @@ EXPECTED_BOOT_3516_VERSIONS: Dict[Tuple[str, str], str] = {
 }
 
 PRODUCTION_SCOPES = frozenset({"compile", "runtime"})
-TREE_PREFIX_RE = re.compile(r"^(?:\[INFO\]\s*)?(?:[|+\-\\\s]+)?")
+GROUP_VERSIONS = {"org.springframework.boot": "3.5.16", "io.modelcontextprotocol.sdk": "2.2.1"}
+TREE_PREFIX_RE = re.compile(r"^(?:\[INFO\]\s*)?(?:\|\s+)*(?:[+\\]-\s+)?")
+TREE_BRANCH_RE = re.compile(r"^(?:\[INFO\]\s*)?(?:\|\s+)*[+\\]-\s+")
+ANNOTATIONS_RE = re.compile(r"(?: \((?:optional|(?:version|scope) managed from [^()]+)\))+$")
+SCOPES = PRODUCTION_SCOPES | {"test", "provided", "system", "import"}
+
+
+def _coordinate(line: str) -> str:
+    return TREE_PREFIX_RE.sub("", line.removeprefix("\ufeff").strip()).strip()
 
 ResolvedGav = Tuple[str, str, str, str, str, str]
 # (group_id, artifact_id, packaging, classifier, version, scope)
@@ -44,25 +52,28 @@ def parse_resolved_gav(line: str) -> Optional[ResolvedGav]:
     (groupId, artifactId, packaging, classifier, version, scope).
     Returns None for non-dependency lines or omitted/conflict annotations.
     """
-    raw = line.strip()
-    if not raw:
-        return None
-    cleaned = TREE_PREFIX_RE.sub("", raw).strip()
+    cleaned = _coordinate(line)
     if not cleaned:
         return None
 
     # Ignore Maven verbose omitted/conflict lines like "(group:art:jar:ver:scope - omitted for ...)"
-    if cleaned.startswith("(") or " - omitted " in cleaned:
+    if cleaned.startswith("("):
         return None
 
     # Strip optional trailing whitespace annotations (e.g. " (optional)")
-    coord = cleaned.split()[0]
+    coord = ANNOTATIONS_RE.sub("", cleaned)
+    if re.search(r"\s", coord):
+        return None
     parts = coord.split(":")
+    if not all(parts) or (len(parts) > 4 and parts[-1] not in SCOPES):
+        return None
     # Standard Maven dependency:tree formats:
     # - 4 parts (root): groupId:artifactId:packaging:version
     # - 5 parts:        groupId:artifactId:packaging:version:scope
     # - 6 parts:        groupId:artifactId:packaging:classifier:version:scope
     if len(parts) == 4:
+        if TREE_BRANCH_RE.match(line.removeprefix("\ufeff").strip()):
+            return None
         group_id, artifact_id, packaging, version = parts
         classifier = ""
         scope = ""
@@ -74,8 +85,6 @@ def parse_resolved_gav(line: str) -> Optional[ResolvedGav]:
     else:
         return None
 
-    if not group_id or not artifact_id or not packaging or not version:
-        return None
     return (group_id, artifact_id, packaging, classifier, version, scope)
 
 
@@ -88,13 +97,22 @@ def verify_tree_text(
     all_versions: Dict[Tuple[str, str], List[str]] = {}
     non_prod_entries: Dict[Tuple[str, str], List[str]] = {}
 
-    for line in tree_text.splitlines():
+    errors: List[str] = []
+    for number, line in enumerate(tree_text.splitlines(), 1):
+        coord = _coordinate(line)
+        if re.fullmatch(r"\([^()]+ - omitted for [^()]+\)", coord):
+            continue
         parsed = parse_resolved_gav(line)
         if parsed is None:
+            if TREE_BRANCH_RE.match(line.removeprefix("\ufeff").strip()) or re.match(r"^[\w.-]+:[^\s]*:", coord):
+                errors.append(f"MALFORMED dependency coordinate at line {number}")
             continue
         group_id, artifact_id, packaging, classifier, version, scope = parsed
         key = (group_id, artifact_id)
         if key not in expected:
+            pinned = GROUP_VERSIONS.get(group_id)
+            if pinned and version != pinned:
+                errors.append(f"CONFLICTING_VERSION {group_id}:{artifact_id}: expected {pinned}, found {version}")
             continue
 
         versions = all_versions.setdefault(key, [])
@@ -111,7 +129,6 @@ def verify_tree_text(
             if desc not in entries:
                 entries.append(desc)
 
-    errors: List[str] = []
     for key, exp_ver in expected.items():
         gav_label = f"{key[0]}:{key[1]}"
         prod_found = prod_jar_versions.get(key, [])

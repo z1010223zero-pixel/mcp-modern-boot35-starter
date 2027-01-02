@@ -6,10 +6,14 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import re
+import shutil
 import sys
 import tempfile
+import uuid
 import xml.etree.ElementTree as ET
 import zipfile
+from contextlib import contextmanager
 from pathlib import Path
 
 EXPECTED_PACKAGE = "io/github/mcpmodern/boot35"
@@ -80,8 +84,11 @@ def verify_release_artifacts(
     conformance_receipt: Path | None = None,
     *,
     require_signatures: bool = False,
+    require_checksums: bool = False,
 ) -> tuple[bool, list[str], dict]:
     errors: list[str] = []
+    if "SNAPSHOT" in version.upper():
+        errors.append("SNAPSHOT versions cannot be released")
 
     if not license_file.is_file():
         return False, [f"missing license file: {license_file}"], {}
@@ -101,9 +108,21 @@ def verify_release_artifacts(
     ]
     artifacts_manifest: dict[str, dict] = {}
 
+    staged_pom = target_dir / f"{artifact_id}-{version}.pom"
+    jars = [path for _, path in artifact_specs]
+    expected_files = [*jars, staged_pom]
+    for path in target_dir.glob(f"{artifact_id}-*"):
+        if path.suffix in {".jar", ".pom"} and path not in expected_files:
+            errors.append(f"unexpected or duplicate release artifact: {path.name}")
+
+    if require_signatures or staged_pom.exists():
+        if not staged_pom.is_file() or not staged_pom.stat().st_size:
+            errors.append(f"missing or empty staged POM: {staged_pom.name}")
+        else:
+            errors.extend(_check_pom_xml(staged_pom.read_bytes(), staged_pom.name, group_id, artifact_id, version))
+
     if require_signatures:
-        # Maven GPG signs a staged, versioned POM alongside the three JARs.
-        for artifact in [main_jar, sources_jar, javadoc_jar, target_dir / f"{artifact_id}-{version}.pom"]:
+        for artifact in expected_files:
             signature = artifact.with_name(artifact.name + ".asc")
             if not signature.is_file() or not signature.read_bytes().strip():
                 errors.append(f"missing or empty signature: {signature.name}")
@@ -143,6 +162,9 @@ def verify_release_artifacts(
         try:
             with zipfile.ZipFile(jar_path, "r") as zf:
                 names = set(zf.namelist())
+                if len(names) != len(zf.infolist()):
+                    errors.append(f"[{kind}] duplicate ZIP entry in {jar_path.name}")
+                    continue
                 bad_entry = zf.testzip()
                 if bad_entry is not None:
                     errors.append(f"[{kind}] corrupt ZIP entry '{bad_entry}' in {jar_path.name}")
@@ -168,7 +190,7 @@ def verify_release_artifacts(
                         errors.append(f"[main] missing {meta_entry}")
                     else:
                         try:
-                            meta = json.loads(zf.read(meta_entry).decode("utf-8"))
+                            meta = json.loads(zf.read(meta_entry).decode("utf-8-sig"))
                             g_cnt = len(meta.get("groups", []))
                             p_cnt = len(meta.get("properties", []))
                             if g_cnt != EXPECTED_GROUP_COUNT or p_cnt != EXPECTED_PROPERTY_COUNT:
@@ -222,13 +244,26 @@ def verify_release_artifacts(
         except zipfile.BadZipFile as exc:
             errors.append(f"[{kind}] invalid JAR/ZIP file {jar_path.name}: {exc}")
 
+    # CI generates SHA256SUMS after verification. Check a supplied sidecar set as a unit.
+    checksum_targets = [*jars, staged_pom if staged_pom.is_file() else pom_file]
+    sidecars = {path: path.with_name(path.name + ".sha256") for path in checksum_targets}
+    if require_checksums or any(path.exists() for path in sidecars.values()):
+        for artifact, sidecar in sidecars.items():
+            if not sidecar.is_file():
+                errors.append(f"missing checksum: {sidecar.name}")
+                continue
+            digest = sidecar.read_text(encoding="utf-8-sig", errors="replace").strip()
+            if (not re.fullmatch(r"[0-9a-fA-F]{64}", digest)
+                    or not artifact.is_file() or digest.lower() != sha256_file(artifact)):
+                errors.append(f"invalid or mismatched checksum: {sidecar.name}")
+
     conformance_verified = False
     if conformance_receipt is not None:
         if not conformance_receipt.is_file():
             errors.append(f"conformance-receipt not found: {conformance_receipt}")
         else:
             try:
-                rec = json.loads(conformance_receipt.read_text(encoding="utf-8"))
+                rec = json.loads(conformance_receipt.read_text(encoding="utf-8-sig"))
                 if rec.get("verdict") != "PASS":
                     errors.append(f"[conformance-receipt] verdict must be PASS, got {rec.get('verdict')!r}")
                 expected_jar_name = f"{artifact_id}-{version}.jar"
@@ -322,18 +357,29 @@ def _write_synthetic_fixture(base: Path, license_text: bytes) -> tuple[Path, Pat
     return starter, lic_path, receipt
 
 
+@contextmanager
+def _fixture_directory():
+    # Inherit the temp root ACL on restricted Windows runners.
+    path = Path(tempfile.gettempdir()) / f"release-{uuid.uuid4().hex}"
+    path.mkdir()
+    try:
+        yield path
+    finally:
+        shutil.rmtree(path)
+
+
 def run_self_test() -> int:
     gid, aid, ver = "io.github.example", "demo-starter", "1.0.0"
     lic = b"Apache License Version 2.0 synthetic test fixture\n"
 
     # 1. Positive control
-    with tempfile.TemporaryDirectory() as tmp:
+    with _fixture_directory() as tmp:
         starter, lic_path, receipt = _write_synthetic_fixture(Path(tmp), lic)
         ok, errs, manifest = verify_release_artifacts(starter, lic_path, gid, aid, ver, receipt)
         assert ok and not errs and manifest["conformance_receipt_verified"], f"positive failed: {errs}"
 
     # 2. Negative 1: missing META-INF/LICENSE in -javadoc.jar
-    with tempfile.TemporaryDirectory() as tmp:
+    with _fixture_directory() as tmp:
         starter, lic_path, receipt = _write_synthetic_fixture(Path(tmp), lic)
         jd = starter / "target" / f"{aid}-{ver}-javadoc.jar"
         with zipfile.ZipFile(jd, "w") as zf:
@@ -343,7 +389,7 @@ def run_self_test() -> int:
         assert not ok and any("missing META-INF/LICENSE" in e and "javadoc" in e for e in errs), f"neg1 failed: {errs}"
 
     # 3. Negative 2: tampered META-INF/LICENSE in -sources.jar
-    with tempfile.TemporaryDirectory() as tmp:
+    with _fixture_directory() as tmp:
         starter, lic_path, receipt = _write_synthetic_fixture(Path(tmp), lic)
         src = starter / "target" / f"{aid}-{ver}-sources.jar"
         with zipfile.ZipFile(src, "w") as zf:
@@ -353,7 +399,7 @@ def run_self_test() -> int:
         assert not ok and any("SHA-256 mismatch" in e and "sources" in e for e in errs), f"neg2 failed: {errs}"
 
     # 4. Negative 3: missing AutoConfiguration.imports in main JAR
-    with tempfile.TemporaryDirectory() as tmp:
+    with _fixture_directory() as tmp:
         starter, lic_path, _ = _write_synthetic_fixture(Path(tmp), lic)
         mj = starter / "target" / f"{aid}-{ver}.jar"
         pom_bytes = (starter / "pom.xml").read_bytes()
@@ -369,7 +415,7 @@ def run_self_test() -> int:
         assert not ok and any("AutoConfiguration.imports" in e for e in errs), f"neg3 failed: {errs}"
 
     # 5. Negative 4: mismatched starter_jar_sha256 in conformance-receipt.json
-    with tempfile.TemporaryDirectory() as tmp:
+    with _fixture_directory() as tmp:
         starter, lic_path, receipt = _write_synthetic_fixture(Path(tmp), lic)
         receipt.write_text(json.dumps({
             "verdict": "PASS",
@@ -395,6 +441,8 @@ def main() -> int:
     parser.add_argument("--require-signatures", action="store_true",
                         help="Require nonempty Maven .asc sidecars for all JARs and the POM (presence only)")
     parser.add_argument("--manifest-out", type=Path)
+    parser.add_argument("--require-checksums", action="store_true",
+                        help="Require SHA-256 hex digest sidecars (.sha256) for all JARs and the POM")
     parser.add_argument("--sha256sums-out", type=Path)
     args = parser.parse_args()
 
@@ -413,13 +461,14 @@ def main() -> int:
         version=args.version,
         conformance_receipt=args.conformance_receipt,
         require_signatures=args.require_signatures,
+        require_checksums=args.require_checksums,
     )
 
     if args.manifest_out is not None:
         args.manifest_out.parent.mkdir(parents=True, exist_ok=True)
         args.manifest_out.write_text(json.dumps(manifest, indent=2, sort_keys=True) + "\n", encoding="utf-8")
 
-    if args.sha256sums_out is not None and manifest.get("artifacts"):
+    if ok and args.sha256sums_out is not None:
         args.sha256sums_out.parent.mkdir(parents=True, exist_ok=True)
         lines = [
             f"{meta['sha256']}  {name}"
