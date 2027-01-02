@@ -5,6 +5,9 @@ All notable changes to `mcp-modern-boot35-starter` are documented in this file.
 ## [Unreleased]
 
 ### Fixed
+- Fall back to a generic business error when an allowlisted tool exception contains CR or LF. Cover ordered tool wrappers, contributed tools and sanitized observation failures.
+- Reject malformed dependency rows and conflicting Spring Boot or MCP SDK versions. Accept UTF-8 BOM and CRLF in dependency trees and conformance receipts.
+- Reject snapshot and duplicate release artifacts, duplicate JAR entries and signed bundles missing the staged POM. Validate complete SHA-256 sidecar sets when supplied or requested with `--require-checksums`.
 - Reject duplicate JSON keys and non-standard numeric constants in conformance checks and runner exit codes. Whitespace-only check IDs now fail verification.
 - Reject control characters and identifiers longer than 64 UTF-16 code units in demo order IDs, customer codes and export batch IDs before database access or progress reporting.
 - Match Host and Origin case-insensitively, normalize allowlist entries and reject wildcard hosts at startup. A concrete host may still use a wildcard port. Normalize endpoint slashes and reject blank paths.

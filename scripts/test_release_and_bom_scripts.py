@@ -3,9 +3,9 @@
 import json
 import re
 import shutil
-import tempfile
 import unittest
-import uuid
+import zipfile
+from contextlib import ExitStack
 import xml.etree.ElementTree as ET
 from pathlib import Path
 from urllib.parse import unquote, urlsplit
@@ -85,20 +85,19 @@ class DocumentationTest(unittest.TestCase):
 
 class ReleaseArtifactsTest(unittest.TestCase):
     def setUp(self):
-        # Inherit the temp root ACL so restricted Windows runners can access fixtures.
-        tmp = Path(tempfile.gettempdir()) / f"release-{uuid.uuid4().hex}"
-        tmp.mkdir()
-        self.addCleanup(shutil.rmtree, tmp)
+        stack = ExitStack()
+        self.addCleanup(stack.close)
+        tmp = stack.enter_context(release._fixture_directory())
         self.starter, self.license, self.receipt = release._write_synthetic_fixture(
             tmp, b"fixture license\n"
         )
         self.target = self.starter / "target"
         self.jar = self.target / "demo-starter-1.0.0.jar"
 
-    def verify(self, signed=False):
+    def verify(self, signed=False, checksums=False):
         return release.verify_release_artifacts(
             self.starter, self.license, "io.github.example", "demo-starter", "1.0.0",
-            self.receipt, require_signatures=signed,
+            self.receipt, require_signatures=signed, require_checksums=checksums,
         )
 
     def test_unsigned_ci_fixture(self):
@@ -153,6 +152,8 @@ class ReleaseArtifactsTest(unittest.TestCase):
             self.assertTrue(any(f"[{kind}] META-INF/LICENSE SHA-256 mismatch" in e for e in errors))
 
     def test_signed_release_requires_each_nonempty_sidecar(self):
+        staged = self.jar.with_suffix(".pom")
+        shutil.copyfile(self.starter / "pom.xml", staged)
         signatures = [self.target / f"demo-starter-1.0.0{suffix}.asc"
                       for suffix in (".jar", "-sources.jar", "-javadoc.jar", ".pom")]
         for path in signatures:
@@ -169,6 +170,56 @@ class ReleaseArtifactsTest(unittest.TestCase):
                     self.assertFalse(ok)
                     self.assertEqual(errors, [f"missing or empty signature: {path.name}"])
                 path.write_bytes(b"fixture")
+        staged.unlink()
+        self.assertIn("missing or empty staged POM", self.verify(signed=True)[1][0])
+
+    def test_missing_project_and_embedded_poms(self):
+        (self.starter / "pom.xml").unlink()
+        with zipfile.ZipFile(self.jar) as archive:
+            entries = {n: archive.read(n) for n in archive.namelist() if not n.endswith("/pom.xml")}
+        with zipfile.ZipFile(self.jar, "w") as archive:
+            for name, data in entries.items():
+                archive.writestr(name, data)
+        ok, errors, _ = self.verify()
+        self.assertFalse(ok)
+        self.assertIn("missing or empty pom.xml", errors[0])
+        self.assertIn("missing embedded", errors[1])
+
+    def test_snapshot_and_extra_release_files(self):
+        ok, errors, _ = release.verify_release_artifacts(
+            self.starter, self.license, "io.github.example", "demo-starter", "1.0.0-SNAPSHOT")
+        self.assertFalse(ok)
+        self.assertIn("SNAPSHOT versions", errors[0])
+        for suffix in ("1.0.0-copy.jar", "1.0.0-SNAPSHOT.jar", "0.9.0.pom"):
+            with self.subTest(suffix=suffix):
+                extra = self.target / ("demo-starter-" + suffix)
+                shutil.copyfile(self.jar, extra)
+                self.assertIn("duplicate release artifact", self.verify()[1][0])
+                extra.unlink()
+
+    def test_duplicate_zip_entry_is_not_hidden_by_last_copy(self):
+        with zipfile.ZipFile(self.jar, "a") as archive, self.assertWarns(UserWarning):
+            archive.writestr("META-INF/LICENSE", self.license.read_bytes())
+        self.assertIn("duplicate ZIP entry", self.verify()[1][0])
+
+    def test_checksum_set_is_complete_and_matches_bytes(self):
+        self.assertEqual(len(self.verify(checksums=True)[1]), 4)
+        for artifact in [*self.target.glob("*.jar"), self.starter / "pom.xml"]:
+            sidecar = artifact.with_name(artifact.name + ".sha256")
+            sidecar.write_bytes(("\ufeff" + release.sha256_file(artifact) + "\r\n").encode())
+        self.assertEqual(self.verify(checksums=True)[1], [])
+        sidecar.unlink()
+        self.assertEqual(self.verify()[1], ["missing checksum: pom.xml.sha256"])
+        for bad in ("", "garbage", "0" * 64):
+            with self.subTest(length=len(bad)):
+                sidecar.write_text(bad, encoding="utf-8")
+                self.assertIn("mismatched checksum", self.verify()[1][0])
+
+    def test_bom_crlf_receipt_and_pom(self):
+        for path in (self.receipt, self.starter / "pom.xml"):
+            data = path.read_text(encoding="utf-8").replace("\n", "\r\n")
+            path.write_bytes(("\ufeff" + data + "\r\n").encode())
+        self.assertEqual(self.verify()[1], [])
 
 
 class BomVersionsTest(unittest.TestCase):
@@ -182,6 +233,35 @@ class BomVersionsTest(unittest.TestCase):
     def test_production_tree_ignores_omitted_conflicts(self):
         omitted = "+- (io.projectreactor:reactor-core:jar:3.6.0:compile - omitted for conflict with 3.7.19)"
         self.assertEqual(bom.verify_tree_text(self.tree + omitted), [])
+
+    def test_bom_crlf_and_optional(self):
+        tree = self.tree.replace(":compile", ":compile (optional)")
+        self.assertEqual(bom.verify_tree_text("\ufeff" + tree.replace("\n", "\r\n")), [])
+
+    def test_root_and_verbose_version_management(self):
+        header = "[INFO] --- dependency:3.8.1:tree (default-cli) @ demo ---\n[INFO] g:demo:jar:1\n"
+        tree = self.tree.replace("3.7.19:compile", "3.7.19:compile (version managed from 3.6.0)")
+        self.assertEqual(bom.verify_tree_text(header + tree), [])
+        self.assertIsNone(bom.parse_resolved_gav("+- g:demo:jar:1"))
+
+    def test_malformed_extra_coordinates_fail_even_with_valid_tree(self):
+        for coord in ("broken", "g:a:jar:1", "g:a:jar::1:compile", "g:a:jar:1:invalid",
+                      "g:a:jar:1:compile:extra", "g:a:jar:1:compile trailing",
+                      "io.projectreactor:reactor-core:jar:3.6.0:compile - omitted fake"):
+            with self.subTest(coord=coord):
+                line = "[INFO] |  +- " + coord
+                self.assertIn("MALFORMED", bom.verify_tree_text(self.tree + line)[0])
+
+    def test_transitive_boot_and_sdk_versions(self):
+        for ga, version in (("org.springframework.boot:spring-boot", "3.5.16"),
+                            ("org.springframework.boot:spring-boot-autoconfigure", "3.5.16"),
+                            ("io.modelcontextprotocol.sdk:mcp-core", "2.2.1"),
+                            ("io.modelcontextprotocol.sdk:mcp-json-jackson2", "2.2.1")):
+            with self.subTest(ga=ga):
+                tree = self.tree + f"|  +- {ga}:jar:{version}:compile\n"
+                self.assertEqual(bom.verify_tree_text(tree), [])
+                extra = f"|  |  \\- {ga}:jar:tests:0.1.0:test"
+                self.assertIn("CONFLICTING_VERSION " + ga, bom.verify_tree_text(tree + extra)[0])
 
     def test_each_managed_version_override_is_rejected(self):
         for version in ("10.1.55", "6.2.19", "6.5.11", "3.7.19", "2.21.4"):
