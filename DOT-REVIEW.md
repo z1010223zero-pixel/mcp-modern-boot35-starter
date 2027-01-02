@@ -535,3 +535,14 @@ DOT025 P2 REOPENED 保持：同0.2.0 GAV的本轮生产字节前缀29ef0978f0565
 - DOT023 P1、DOT024/026/027/028/029 P2 OPEN，DOT025 REOPENED；发布封存/批准SHA、15项发布/BOM/文档测试CI接线、非默认Servlet注册名/根路径等待验。主JAR与同GAV公开制品不同，非公共制品被覆盖。DOT001–022限定VERIFIED、#1–3 CLOSED；无新增确定P1/P2。
 
 仅维护审计文档，未执行项目、触发CI、改main/Issue/release。
+
+
+## 审核记录 046 · 2027-01-02（UTC+8） — Receipt JSON and order-demo validation
+
+审核对象：main `4e745356fd94e9399754aca80fbde0be33cfbae9`（相对045向前2、落后0，6文件）。独立模型 GPT-6.2 Astra Ultra。[CI53250338858/job164905925047](https://github.com/z1010223zero-pixel/mcp-modern-boot35-starter/actions/runs/53250338858/job/164905925047) Temurin17，194/194（14+9+149+5+17），零失败/错误/跳过；新增OrderDemoSecurityAndValidationEdgeRealHttpTest 6/6。Python conformance harness 16/16；固定24/24官方场景，80 SUCCESS/0 FAILURE/0 WARNING/5 SKIPPED/1 INFO，最终receipt_verified=True（前置artifact检查为False）。主JAR前缀cff83ba33e4ece45与045一致。artifacts18447035318/28885B SHA256 c5119e8599f388c7c92f09e7ec0ab9dd5bad6b52b94c180552fec0fbb08203b8、18446097213/289572B SHA256 de0e2d6a7630a23ed649161e30c2c70b5ca97b24c32cd577c656a3cffa7e7add（元数据、日志，未解包）。公开资产摘要不变。
+
+- conformance/verify_conformance_results.py:165–180,284–285,329–339,450–460 严格UTF-8、重复键/非标准数字常量拒绝、空白check ID拒绝、未知状态诊断收敛；test_conformance_harness.py:539–585 新增五个有限测试，含畸形JSON、重复退出状态、部分失败计数、额外项字段、零成功。原有限回执验证增强，不是工件真实性或所有数字编码/规范ID证明；:23–38 Windows临时目录改动未在Windows CI独立验收。
+- OrderService:24–33及OrderMcpConfig:99–104 校验标识符长度和控制字符；新增真实HTTP测试:89–116 六类异常标识符、64/65边界、数据库内容对照；:118–126 三类非法金额事务回滚及已有键公开错误区别；:128–159 8并发请求、4键，4成功4拒绝、独立REST回读四条记录，在同JVM/H2验证，不是跨节点幂等或多个数据库。:161–174 无/错认证HTTP401及角色拒绝优先于业务校验；:176–185直接调用启动guard，不是真实外部监听启动。非迁移前后同一应用比较。
+- DOT023 P1、DOT024/026/027/028/029 P2 OPEN、DOT025 REOPENED；新增16项conformance具名测试与未接CI的15项release/BOM/docs测试不同，不改变原验收缺口。主JAR同0.2.0 GAV仍异于已公开资产，非公开制品被覆盖。DOT001–022限定VERIFIED、#1–3 CLOSED；无新增确定P1/P2。
+
+仅维护审计文档，未执行项目、触发CI、改main/Issue/release。
