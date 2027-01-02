@@ -99,6 +99,7 @@ public class OrderMcpConfig {
             String principal = String.valueOf(ctx.transportContext().get("principal"));
             int totalOrders;
             try {
+                OrderService.validateIdentifier("batchId", batchId);
                 totalOrders = orderService.listAllOrders().size();
             } catch (Throwable ex) {
                 return McpSyncResponse.result(McpSchema.CallToolResult.builder()
