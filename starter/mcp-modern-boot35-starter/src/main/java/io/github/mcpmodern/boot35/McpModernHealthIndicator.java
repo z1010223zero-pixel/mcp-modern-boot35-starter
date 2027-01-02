@@ -5,12 +5,16 @@ import io.modelcontextprotocol.modern.server.RequestStateCodec;
 import org.springframework.boot.actuate.health.Health;
 import org.springframework.boot.actuate.health.HealthIndicator;
 import org.springframework.boot.actuate.health.Status;
+import org.springframework.context.ApplicationContext;
+import org.springframework.context.ApplicationContextAware;
+import org.springframework.context.ConfigurableApplicationContext;
 import org.springframework.context.Lifecycle;
 
 import java.util.Map;
 
 /** Reports transport readiness and bounded, non-secret MCP diagnostics. */
-public final class McpModernHealthIndicator implements HealthIndicator {
+public final class McpModernHealthIndicator implements HealthIndicator, ApplicationContextAware {
+    private ConfigurableApplicationContext context;
     private final Lifecycle lifecycle;
     private final Integer toolCount;
     private final String hmacMode;
@@ -34,6 +38,13 @@ public final class McpModernHealthIndicator implements HealthIndicator {
     }
 
     @Override
+    public void setApplicationContext(ApplicationContext applicationContext) {
+        if (applicationContext instanceof ConfigurableApplicationContext configurable) {
+            this.context = configurable;
+        }
+    }
+
+    @Override
     public Health health() {
         Health.Builder health = Health.up();
         health.withDetail("protocol", "2026-07-28");
@@ -49,8 +60,9 @@ public final class McpModernHealthIndicator implements HealthIndicator {
                 "active", guard.getActiveCount(),
                 "queued", guard.getQueueSize()));
         }
-        // Shutdown may have started while sampling the executor counters.
-        if (!lifecycle.isRunning() || (guard != null && guard.isShutdown())) {
+        // Tomcat drains accepted requests before the transport and guard stop.
+        if (!lifecycle.isRunning() || (guard != null && guard.isShutdown())
+                || (context != null && context.isClosed())) {
             health.status(Status.OUT_OF_SERVICE);
         }
         return health.build();

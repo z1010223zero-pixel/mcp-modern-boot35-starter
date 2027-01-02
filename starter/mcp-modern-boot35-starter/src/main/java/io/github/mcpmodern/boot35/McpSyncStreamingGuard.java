@@ -156,8 +156,13 @@ public class McpSyncStreamingGuard implements DisposableBean {
             Callable<? extends McpSchema.CallToolOutcome> work) {
         Future<? extends McpSchema.CallToolOutcome> future;
         try {
-            future = executor.submit(() ->
-                McpModernSecurityContextSupport.runWithCapturedSecurityContextAndClear(capturedSecurityContext, work));
+            future = executor.submit(() -> {
+                // shutdownNow cannot drain work already handed to a worker but not yet started.
+                if (executor.isShutdown()) {
+                    return errorResult(STREAM_SHUTTING_DOWN_ERROR);
+                }
+                return McpModernSecurityContextSupport.runWithCapturedSecurityContextAndClear(capturedSecurityContext, work);
+            });
         } catch (RejectedExecutionException ex) {
             return errorResult(executor.isShutdown() ? STREAM_SHUTTING_DOWN_ERROR : STREAM_OVERLOADED_ERROR);
         }
@@ -181,6 +186,9 @@ public class McpSyncStreamingGuard implements DisposableBean {
             return errorResult(executor.isShutdown() ? STREAM_SHUTTING_DOWN_ERROR : STREAM_INTERRUPTED_ERROR);
         } catch (ExecutionException ex) {
             Throwable cause = ex.getCause() != null ? ex.getCause() : ex;
+            if (cause instanceof InterruptedException && executor.isShutdown()) {
+                return errorResult(STREAM_SHUTTING_DOWN_ERROR);
+            }
             return errorResult(errorMapper.mapError(cause));
         }
     }
