@@ -5,6 +5,8 @@ All notable changes to `mcp-modern-boot35-starter` are documented in this file.
 ## [Unreleased]
 
 ### Fixed
+- Avoid duplicate request observations on re-entry and async or error redispatch. Finish observations when async restart races completion and keep the first failure category and outcome consistent.
+- Isolate calls without a transport context from ambient Spring Security credentials and restore the caller afterward.
 - Reject noncanonical Base64URL signatures on request state for both primary and verification keys. Add concurrent rotation, clock boundary and payload tests, plus health checks during streaming saturation, recovery and shutdown.
 - Fall back to a generic business error when an allowlisted tool exception contains CR or LF. Cover ordered tool wrappers, contributed tools and sanitized observation failures.
 - Reject malformed dependency rows and conflicting Spring Boot or MCP SDK versions. Accept UTF-8 BOM and CRLF in dependency trees and conformance receipts.
