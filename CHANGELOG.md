@@ -5,6 +5,7 @@ All notable changes to `mcp-modern-boot35-starter` are documented in this file.
 ## [Unreleased]
 
 ### Fixed
+- Report MCP health as `OUT_OF_SERVICE` when context shutdown begins while Tomcat drains accepted streams and queued calls. Reject work caught between dequeue and forced shutdown, return a sanitized shutdown error for interrupted callbacks, and close the server even if transport cleanup fails.
 - Fall back to a generic business error for any ISO control character in an allowlisted message. Cover concurrent Spring AI and native tool calls, ordered wrappers, malformed JSON and observation outcomes over HTTP.
 - Avoid duplicate request observations on re-entry and async or error redispatch. Finish observations when async restart races completion and keep the first failure category and outcome consistent.
 - Isolate calls without a transport context from ambient Spring Security credentials and restore the caller afterward.

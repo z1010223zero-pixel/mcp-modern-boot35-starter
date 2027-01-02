@@ -478,8 +478,11 @@ public class McpModernServerAutoConfiguration {
             @Override
             public void stop() {
                 if (state.compareAndSet(State.RUNNING, State.CLOSED)) {
-                    transport.closeGracefully();
-                    mcpServer.closeGracefully();
+                    try {
+                        transport.closeGracefully();
+                    } finally {
+                        mcpServer.closeGracefully();
+                    }
                 }
             }
 
