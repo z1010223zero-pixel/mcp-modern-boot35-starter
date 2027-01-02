@@ -108,12 +108,14 @@ public class McpSyncStreamingGuard implements DisposableBean {
 
     public McpSyncResponse<McpSchema.CallToolOutcome> execute(
             Callable<? extends McpSchema.CallToolOutcome> work) {
+        Objects.requireNonNull(work, "work must not be null");
         return execute(defaultTimeout, work);
     }
 
     public McpSyncResponse<McpSchema.CallToolOutcome> execute(
             Duration timeout,
             Callable<? extends McpSchema.CallToolOutcome> work) {
+        Objects.requireNonNull(work, "work must not be null");
         Object capturedSecurityContext = McpModernSecurityContextSupport.captureCurrentSecurityContext();
         Duration effectiveTimeout = resolveTimeout(timeout);
         return McpSyncResponse.streaming(notifier -> runBoundedWithContext(effectiveTimeout, capturedSecurityContext, work));
@@ -122,6 +124,7 @@ public class McpSyncStreamingGuard implements DisposableBean {
     public McpSyncResponse<McpSchema.CallToolOutcome> execute(
             McpTransportContext transportContext,
             Callable<? extends McpSchema.CallToolOutcome> work) {
+        Objects.requireNonNull(work, "work must not be null");
         return execute(transportContext, defaultTimeout, work);
     }
 
@@ -129,6 +132,7 @@ public class McpSyncStreamingGuard implements DisposableBean {
             McpTransportContext transportContext,
             Duration timeout,
             Callable<? extends McpSchema.CallToolOutcome> work) {
+        Objects.requireNonNull(work, "work must not be null");
         Object capturedSecurityContext = McpModernSecurityContextSupport.extractSecurityContextFromTransport(transportContext);
         if (capturedSecurityContext == null) {
             capturedSecurityContext = McpModernSecurityContextSupport.captureCurrentSecurityContext();
@@ -141,6 +145,7 @@ public class McpSyncStreamingGuard implements DisposableBean {
     public McpSchema.CallToolOutcome runBounded(
             Duration timeout,
             Callable<? extends McpSchema.CallToolOutcome> work) {
+        Objects.requireNonNull(work, "work must not be null");
         Object capturedSecurityContext = McpModernSecurityContextSupport.captureCurrentSecurityContext();
         return runBoundedWithContext(resolveTimeout(timeout), capturedSecurityContext, work);
     }
@@ -158,7 +163,11 @@ public class McpSyncStreamingGuard implements DisposableBean {
         }
 
         try {
-            return future.get(TimeUnit.NANOSECONDS.convert(effectiveTimeout), TimeUnit.NANOSECONDS);
+            McpSchema.CallToolOutcome result = future.get(TimeUnit.NANOSECONDS.convert(effectiveTimeout), TimeUnit.NANOSECONDS);
+            if (result == null) {
+                return errorResult(errorMapper.mapError(new IllegalStateException("streaming tool returned null outcome")));
+            }
+            return result;
         } catch (TimeoutException ex) {
             future.cancel(true);
             removeQueuedTask(future);
