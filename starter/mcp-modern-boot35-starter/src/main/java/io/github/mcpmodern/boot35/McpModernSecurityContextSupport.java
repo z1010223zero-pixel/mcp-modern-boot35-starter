@@ -68,10 +68,11 @@ public final class McpModernSecurityContextSupport {
 
     public static <T> T runWithTransportSecurityContext(McpTransportContext transportContext, Callable<T> action)
             throws Exception {
-        if (!SPRING_SECURITY_PRESENT || transportContext == null) {
+        if (!SPRING_SECURITY_PRESENT) {
             return action.call();
         }
-        return SecurityDelegate.runWithContext(transportContext.get(SECURITY_CONTEXT_KEY), action, false);
+        Object captured = transportContext == null ? null : transportContext.get(SECURITY_CONTEXT_KEY);
+        return SecurityDelegate.runWithContext(captured, action, false);
     }
 
     /**

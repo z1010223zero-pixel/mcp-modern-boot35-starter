@@ -4,6 +4,7 @@ import io.micrometer.observation.Observation;
 import io.micrometer.observation.ObservationRegistry;
 import jakarta.servlet.AsyncEvent;
 import jakarta.servlet.AsyncListener;
+import jakarta.servlet.DispatcherType;
 import jakarta.servlet.Filter;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
@@ -40,6 +41,7 @@ import java.util.concurrent.atomic.AtomicReference;
 public class McpModernObservationFilter implements Filter {
 
     public static final String OBSERVATION_NAME = "mcp.modern.server.request";
+    private static final String FILTERING = McpModernObservationFilter.class.getName() + ".filtering";
 
     private static final ThreadLocal<ConcurrentLinkedQueue<Runnable>> ACTIVE_CLEANUPS = new ThreadLocal<>();
 
@@ -84,11 +86,24 @@ public class McpModernObservationFilter implements Filter {
     @Override
     public void doFilter(ServletRequest request, ServletResponse response, FilterChain chain)
             throws IOException, ServletException {
-        if (!(request instanceof HttpServletRequest httpReq) || !(response instanceof HttpServletResponse httpRes)) {
+        if (!(request instanceof HttpServletRequest httpReq) || !(response instanceof HttpServletResponse httpRes)
+                || request.getDispatcherType() == DispatcherType.ASYNC
+                || request.getDispatcherType() == DispatcherType.ERROR
+                || request.getAttribute(FILTERING) != null) {
             chain.doFilter(request, response);
             return;
         }
 
+        request.setAttribute(FILTERING, Boolean.TRUE);
+        try {
+            observe(httpReq, httpRes, chain);
+        } finally {
+            request.removeAttribute(FILTERING);
+        }
+    }
+
+    private void observe(HttpServletRequest httpReq, HttpServletResponse httpRes, FilterChain chain)
+            throws IOException, ServletException {
         Observation observation = Observation.createNotStarted(OBSERVATION_NAME, observationRegistry)
             .lowCardinalityKeyValue("http.method", sanitizeHttpMethod(httpReq.getMethod()))
             .lowCardinalityKeyValue("mcp.method", sanitizeMcpMethod(httpReq.getHeader("Mcp-Method")))
@@ -103,7 +118,7 @@ public class McpModernObservationFilter implements Filter {
         Throwable thrown = null;
         boolean asyncAttached = false;
         try (Observation.Scope ignored = observation.openScope()) {
-            chain.doFilter(request, response);
+            chain.doFilter(httpReq, httpRes);
             if (httpReq.isAsyncStarted()) {
                 try {
                     attachAsyncListener(httpReq, httpRes, observation, cleanups);
@@ -133,7 +148,6 @@ public class McpModernObservationFilter implements Filter {
             Observation observation,
             ConcurrentLinkedQueue<Runnable> cleanups) {
         AtomicBoolean stopped = new AtomicBoolean(false);
-        AtomicReference<String> terminalOutcome = new AtomicReference<>(null);
         AtomicReference<String> errorCategory = new AtomicReference<>(null);
         AtomicInteger committedStatus = new AtomicInteger(0);
         captureCommittedStatus(httpRes, committedStatus);
@@ -148,10 +162,9 @@ public class McpModernObservationFilter implements Filter {
                         observation.error(McpModernObservationException.of(category));
                     }
                     int status = resolveFinalAsyncStatus(httpRes, category, committedStatus);
-                    String outcome = terminalOutcome.get();
-                    if (outcome == null) {
-                        outcome = classifyOutcome(status, null);
-                    }
+                    String outcome = category == null ? classifyOutcome(status, null)
+                        : McpModernObservationException.CATEGORY_ASYNC_TIMEOUT.equals(category)
+                            ? "TIMEOUT" : "SERVER_ERROR";
                     observation.lowCardinalityKeyValue("http.status", String.valueOf(status));
                     observation.lowCardinalityKeyValue("outcome", outcome);
                     observation.stop();
@@ -161,21 +174,23 @@ public class McpModernObservationFilter implements Filter {
             @Override
             public void onTimeout(AsyncEvent event) {
                 captureCommittedStatus(httpRes, committedStatus);
-                terminalOutcome.compareAndSet(null, "TIMEOUT");
                 errorCategory.compareAndSet(null, McpModernObservationException.CATEGORY_ASYNC_TIMEOUT);
             }
 
             @Override
             public void onError(AsyncEvent event) {
                 captureCommittedStatus(httpRes, committedStatus);
-                terminalOutcome.compareAndSet(null, "SERVER_ERROR");
                 errorCategory.compareAndSet(null, McpModernObservationException.CATEGORY_ASYNC_ERROR);
             }
 
             @Override
             public void onStartAsync(AsyncEvent event) {
                 // Servlet listeners are scoped to one async cycle, even on the same request.
-                event.getAsyncContext().addListener(this);
+                try {
+                    event.getAsyncContext().addListener(this);
+                } catch (IllegalStateException alreadyCompleted) {
+                    onComplete(event);
+                }
             }
         });
     }
