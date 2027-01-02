@@ -199,7 +199,14 @@ public class McpModernServerAutoConfiguration {
             }
             // Inspect only authenticated payloads. The SDK already enforces inclusive expiry.
             try {
-                byte[] payload = Base64.getUrlDecoder().decode(token.substring(0, token.indexOf('.')));
+                int separator = token.indexOf('.');
+                // Decoders ignore unused low bits in the final Base64URL character.
+                String signature = token.substring(separator + 1);
+                byte[] bytes = Base64.getUrlDecoder().decode(signature);
+                if (!Base64.getUrlEncoder().withoutPadding().encodeToString(bytes).equals(signature)) {
+                    return null;
+                }
+                byte[] payload = Base64.getUrlDecoder().decode(token.substring(0, separator));
                 var expiry = JSON.readTree(payload).path("exp");
                 return expiry.isIntegralNumber() && expiry.canConvertToLong()
                     && expiry.longValue() <= Math.addExact(clock.millis(), ttlMillis) ? state : null;
