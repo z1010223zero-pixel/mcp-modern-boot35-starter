@@ -2,6 +2,18 @@
 
 All notable changes to `mcp-modern-boot35-starter` are documented in this file.
 
+## [Unreleased]
+
+### Fixed
+- Match Host and Origin case-insensitively, normalize allowlist entries and reject wildcard hosts at startup. A concrete host may still use a wildcard port. Normalize endpoint slashes and reject blank paths.
+- Reject malformed UTF-8 before tool dispatch, including in chunked requests (HTTP `400`). Invalid or non-UTF-8 JSON charsets return `415`. Non-POST requests reaching the MCP servlet filter return `405` with `Allow: POST`. See [HTTP diagnostics](docs/TROUBLESHOOTING.md#http-errors-at-mcp).
+- Apply `TimeBoundHmacCodec` to primary and rotation keys. Reject future-dated state (`exp > now + ttl`), missing or invalid integer expiry, padded Base64URL and trailing JSON. Preserve health reporting for wrapped HMAC codecs.
+- Restore the caller's `SecurityContext` and clear streaming workers' contexts even when reading the authentication snapshot throws.
+- Re-register the observation listener in `onStartAsync` so the final `onComplete` cleans up unfinished streams and stops the request observation exactly once.
+- Keep the transport's `SmartLifecycle` stopped after graceful close. Calling `start()` again cannot restore readiness without a new application context.
+- Use nanosecond waits in `McpSyncStreamingGuard` to preserve sub-millisecond deadlines and saturate very large durations without overflow. Reject negative shutdown grace periods.
+- Reject blank export `batchId` values during input validation in the order demo.
+
 ## [0.2.0] - 2027-01-01
 
 ### Added
