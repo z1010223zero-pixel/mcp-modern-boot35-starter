@@ -162,6 +162,22 @@ ALLOWED_INFO_BY_SCENARIO: dict[str, set[str]] = {
 KNOWN_STATUSES = {"SUCCESS", "FAILURE", "WARNING", "SKIPPED", "INFO"}
 
 
+def _read_json(path: Path):
+    def unique_object(pairs):
+        obj = {}
+        for key, value in pairs:
+            if key in obj:
+                raise ValueError("duplicate JSON object key")
+            obj[key] = value
+        return obj
+
+    def reject_constant(_):
+        raise ValueError("non-finite JSON number")
+
+    return json.loads(path.read_text(encoding="utf-8"), object_pairs_hook=unique_object,
+                      parse_constant=reject_constant)
+
+
 def sha256_file(path: Path) -> str:
     h = hashlib.sha256()
     with path.open("rb") as f:
@@ -265,7 +281,7 @@ def verify_run(
             continue
 
         try:
-            checks = json.loads(checks_file.read_text(encoding="utf-8"))
+            checks = _read_json(checks_file)
         except Exception as exc:
             scenario_errors.append(f"[{scenario}] invalid JSON in checks.json: {exc}")
             errors.extend(scenario_errors)
@@ -312,11 +328,11 @@ def verify_run(
                 continue
             check_id = item.get("id")
             status = item.get("status")
-            if not isinstance(check_id, str) or not check_id:
+            if not isinstance(check_id, str) or not check_id.strip():
                 scenario_errors.append(f"[{scenario}] check[{idx}] missing non-empty id")
                 continue
             if not isinstance(status, str) or status not in KNOWN_STATUSES:
-                scenario_errors.append(f"[{scenario}] check '{check_id}' has unknown status '{status}'")
+                scenario_errors.append(f"[{scenario}] check[{idx}] has unknown status")
                 continue
 
             if status == "SUCCESS":
@@ -434,7 +450,7 @@ def main() -> int:
         print(f"RECEIPT_VERIFY_FAIL: missing exit-codes-file: {args.exit_codes_file}", file=sys.stderr)
         return 1
     try:
-        exit_codes = json.loads(args.exit_codes_file.read_text(encoding="utf-8"))
+        exit_codes = _read_json(args.exit_codes_file)
         if not isinstance(exit_codes, dict):
             raise ValueError("exit-codes-file must contain a JSON object")
     except Exception as exc:

@@ -6,18 +6,36 @@ from __future__ import annotations
 import http.server
 import json
 import os
+import shutil
 import socketserver
 import subprocess
 import sys
 import tempfile
 import threading
 import unittest
+import uuid
+from contextlib import contextmanager
 from pathlib import Path
 
 ROOT_DIR = Path(__file__).resolve().parent.parent
 CONFORMANCE_DIR = ROOT_DIR / "conformance"
 SCRIPT_PATH = CONFORMANCE_DIR / "run-official-conformance.sh"
 VERIFIER_PATH = CONFORMANCE_DIR / "verify_conformance_results.py"
+
+
+@contextmanager
+def _fixture_dir():
+    # Inherit the temp root ACL on restricted Windows runners, as in release tests.
+    if os.name != "nt":
+        with tempfile.TemporaryDirectory() as tmp:
+            yield Path(tmp)
+        return
+    path = Path(tempfile.gettempdir()) / f"conformance-{uuid.uuid4().hex}"
+    path.mkdir()
+    try:
+        yield path
+    finally:
+        shutil.rmtree(path)
 
 
 class _DecoyMcpHandler(http.server.BaseHTTPRequestHandler):
@@ -72,8 +90,7 @@ def _valid_tools_list_checks() -> list[dict]:
 
 class ConformanceHarnessSafetyAndReceiptTests(unittest.TestCase):
     def test_dot019_dangerous_and_conflicting_paths_rejected_without_deleting_sentinels(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp:
-            tmp_path = Path(tmp)
+        with _fixture_dir() as tmp_path:
             # 1. Root path '/' must be rejected before any action
             res_root = subprocess.run(
                 ["bash", str(SCRIPT_PATH)],
@@ -117,8 +134,7 @@ class ConformanceHarnessSafetyAndReceiptTests(unittest.TestCase):
             self.assertEqual(sentinel.read_text(encoding="utf-8"), "SENTINEL-INTACT")
 
     def test_dot020_busy_port_decoy_server_rejected_and_caller_sentinel_preserved(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp:
-            tmp_path = Path(tmp)
+        with _fixture_dir() as tmp_path:
             caller_sentinel = tmp_path / "existing-caller-sentinel.txt"
             caller_sentinel.write_text("CALLER-DATA-SAFE", encoding="utf-8")
 
@@ -153,8 +169,7 @@ class ConformanceHarnessSafetyAndReceiptTests(unittest.TestCase):
             self.assertEqual(len(run_subdirs), 1)
 
     def test_dot020_receipt_verifier_positive_and_negative_controls(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp:
-            tmp_path = Path(tmp)
+        with _fixture_dir() as tmp_path:
             fake_jar = tmp_path / "mcp-modern-boot35-starter-0.1.0.jar"
             fake_jar.write_bytes(b"PK\x03\x04synthetic-jar-bytes")
 
@@ -165,7 +180,7 @@ class ConformanceHarnessSafetyAndReceiptTests(unittest.TestCase):
             rc_file = _write_exit_codes(ok_dir, {"tools-list": 0})
             res_ok = subprocess.run(
                 [
-                    sys.executable,
+                    sys.executable, "-B",
                     str(VERIFIER_PATH),
                     "--run-dir", str(ok_dir),
                     "--starter-jar", str(fake_jar),
@@ -191,7 +206,7 @@ class ConformanceHarnessSafetyAndReceiptTests(unittest.TestCase):
             rc_skip = _write_exit_codes(skip_dir, {"tools-list": 0})
             res_skip = subprocess.run(
                 [
-                    sys.executable,
+                    sys.executable, "-B",
                     str(VERIFIER_PATH),
                     "--run-dir", str(skip_dir),
                     "--starter-jar", str(fake_jar),
@@ -212,7 +227,7 @@ class ConformanceHarnessSafetyAndReceiptTests(unittest.TestCase):
             rc_missing = _write_exit_codes(missing_checks_dir, {"tools-list": 0})
             res_missing = subprocess.run(
                 [
-                    sys.executable,
+                    sys.executable, "-B",
                     str(VERIFIER_PATH),
                     "--run-dir", str(missing_checks_dir),
                     "--starter-jar", str(fake_jar),
@@ -238,7 +253,7 @@ class ConformanceHarnessSafetyAndReceiptTests(unittest.TestCase):
             rc_partial = _write_exit_codes(partial_dir, {"tools-list": 0})
             res_partial = subprocess.run(
                 [
-                    sys.executable,
+                    sys.executable, "-B",
                     str(VERIFIER_PATH),
                     "--run-dir", str(partial_dir),
                     "--starter-jar", str(fake_jar),
@@ -264,7 +279,7 @@ class ConformanceHarnessSafetyAndReceiptTests(unittest.TestCase):
             rc_unexp_skip = _write_exit_codes(unexp_skip_dir, {"tools-list": 0})
             res_unexp_skip = subprocess.run(
                 [
-                    sys.executable,
+                    sys.executable, "-B",
                     str(VERIFIER_PATH),
                     "--run-dir", str(unexp_skip_dir),
                     "--starter-jar", str(fake_jar),
@@ -286,7 +301,7 @@ class ConformanceHarnessSafetyAndReceiptTests(unittest.TestCase):
             rc_nonzero = _write_exit_codes(nonzero_rc_dir, {"tools-list": 1})
             res_nonzero = subprocess.run(
                 [
-                    sys.executable,
+                    sys.executable, "-B",
                     str(VERIFIER_PATH),
                     "--run-dir", str(nonzero_rc_dir),
                     "--starter-jar", str(fake_jar),
@@ -322,7 +337,7 @@ class ConformanceHarnessSafetyAndReceiptTests(unittest.TestCase):
             rc_fail = _write_exit_codes(fail_dir, {"tools-list": 0})
             res_fail = subprocess.run(
                 [
-                    sys.executable,
+                    sys.executable, "-B",
                     str(VERIFIER_PATH),
                     "--run-dir", str(fail_dir),
                     "--starter-jar", str(fake_jar),
@@ -343,8 +358,7 @@ class ConformanceHarnessSafetyAndReceiptTests(unittest.TestCase):
         else:  # CI runs this file directly.
             import verify_conformance_results as vcr
 
-        with tempfile.TemporaryDirectory() as tmp:
-            tmp_path = Path(tmp)
+        with _fixture_dir() as tmp_path:
             fake_jar = tmp_path / "mcp-modern-boot35-starter-0.1.0.jar"
             fake_jar.write_bytes(b"PK\x03\x04synthetic-jar-bytes")
 
@@ -363,7 +377,7 @@ class ConformanceHarnessSafetyAndReceiptTests(unittest.TestCase):
             rc_file = _write_exit_codes(run_dir, {"server-stateless": 0})
             res = subprocess.run(
                 [
-                    sys.executable,
+                    sys.executable, "-B",
                     str(VERIFIER_PATH),
                     "--run-dir", str(run_dir),
                     "--starter-jar", str(fake_jar),
@@ -380,8 +394,7 @@ class ConformanceHarnessSafetyAndReceiptTests(unittest.TestCase):
             self.assertIn("unexpected INFO check ID(s): unexpected-info-check", res.stderr)
 
     def test_mrtr_receipt_contract_enforces_required_checks_and_rejects_unknown_scenario(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp:
-            tmp_path = Path(tmp)
+        with _fixture_dir() as tmp_path:
             fake_jar = tmp_path / "mcp-modern-boot35-starter-0.1.0.jar"
             fake_jar.write_bytes(b"PK\x03\x04synthetic-jar-bytes")
 
@@ -410,7 +423,7 @@ class ConformanceHarnessSafetyAndReceiptTests(unittest.TestCase):
             )
             res_ok = subprocess.run(
                 [
-                    sys.executable,
+                    sys.executable, "-B",
                     str(VERIFIER_PATH),
                     "--run-dir", str(ok_dir),
                     "--starter-jar", str(fake_jar),
@@ -436,7 +449,7 @@ class ConformanceHarnessSafetyAndReceiptTests(unittest.TestCase):
             rc_r2 = _write_exit_codes(missing_r2_dir, {"input-required-result-multi-round": 0})
             res_r2 = subprocess.run(
                 [
-                    sys.executable,
+                    sys.executable, "-B",
                     str(VERIFIER_PATH),
                     "--run-dir", str(missing_r2_dir),
                     "--starter-jar", str(fake_jar),
@@ -462,7 +475,7 @@ class ConformanceHarnessSafetyAndReceiptTests(unittest.TestCase):
             rc_tamper = _write_exit_codes(missing_tamper_dir, {"input-required-result-tampered-state": 0})
             res_tamper = subprocess.run(
                 [
-                    sys.executable,
+                    sys.executable, "-B",
                     str(VERIFIER_PATH),
                     "--run-dir", str(missing_tamper_dir),
                     "--starter-jar", str(fake_jar),
@@ -484,7 +497,7 @@ class ConformanceHarnessSafetyAndReceiptTests(unittest.TestCase):
             rc_unknown = _write_exit_codes(unknown_dir, {"nonexistent-scenario": 0})
             res_unknown = subprocess.run(
                 [
-                    sys.executable,
+                    sys.executable, "-B",
                     str(VERIFIER_PATH),
                     "--run-dir", str(unknown_dir),
                     "--starter-jar", str(fake_jar),
@@ -502,20 +515,20 @@ class ConformanceHarnessSafetyAndReceiptTests(unittest.TestCase):
 
 class ReceiptEdgeTests(unittest.TestCase):
     def setUp(self) -> None:
-        tmp = tempfile.TemporaryDirectory()
-        self.addCleanup(tmp.cleanup)
-        self.run_dir = Path(tmp.name)
+        self.run_dir = self.enterContext(_fixture_dir())
         self.jar = self.run_dir / "starter.jar"
         self.jar.write_bytes(b"synthetic starter")
         self.checks = _valid_tools_list_checks()
 
-    def rejected(self, diagnostic, expected=("tools-list",)):
+    def rejected(self, diagnostic, expected=("tools-list",), *, raw=None):
         if __package__:
             from . import verify_conformance_results as verifier
         else:
             import verify_conformance_results as verifier
 
         _write_scenario(self.run_dir, "tools-list", self.checks)
+        if raw is not None:
+            next(self.run_dir.glob("server-tools-list-*/checks.json")).write_bytes(raw)
         ok, errors, receipt = verifier.verify_run(
             self.run_dir, self.jar, "0.2.0", "2026-07-28", "edge",
             list(expected), dict.fromkeys(expected, 0),
@@ -525,6 +538,49 @@ class ReceiptEdgeTests(unittest.TestCase):
         self.assertIn(diagnostic, "\n".join(errors))
         self.assertEqual(receipt["errors"], errors)
         return receipt
+
+    def test_malformed_json_cannot_hide_failure(self):
+        valid = json.dumps(self.checks).encode()
+        for raw in (b'[', b'\xff', valid + b'{}',
+                    valid.replace(b'"SUCCESS"', b'"FAILURE", "status": "SUCCESS"', 1),
+                    valid.replace(b'"id":', b'"extra": NaN, "id":', 1)):
+            with self.subTest(raw=raw):
+                receipt = self.rejected("invalid JSON in checks.json", raw=raw)
+                self.assertEqual(receipt["verified_scenario_count"], 0)
+
+    def test_duplicate_exit_code_cannot_mask_runner_failure(self):
+        _write_scenario(self.run_dir, "tools-list", self.checks)
+        codes = self.run_dir / "codes.json"
+        codes.write_text('{"tools-list":1,"tools-list":0}', encoding="utf-8")
+        result = subprocess.run([
+            sys.executable, "-B", str(VERIFIER_PATH), "--run-dir", str(self.run_dir),
+            "--starter-jar", str(self.jar), "--runner-version", "0.2.0", "--run-id", "edge",
+            "--expected-scenarios", "tools-list", "--exit-codes-file", str(codes),
+        ], capture_output=True, text=True)
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("invalid exit-codes-file: duplicate JSON object key", result.stderr)
+
+    def test_partial_failure_preserves_both_counts(self):
+        self.checks.append({"id": "extra", "status": "FAILURE"})
+        receipt = self.rejected("1 failed check(s): extra")
+        self.assertEqual(receipt["totals"]["passed"], 4)
+        self.assertEqual(receipt["totals"]["failed"], 1)
+        self.assertEqual(receipt["scenarios"]["tools-list"]["verdict"], "FAIL")
+
+    def test_required_fields_even_on_extra_checks(self):
+        for item, diagnostic in ((None, "not an object"), ({"id": "extra"}, "unknown status"),
+                                 ({"status": "SUCCESS"}, "missing non-empty id"),
+                                 ({"id": "  ", "status": "SUCCESS"}, "missing non-empty id")):
+            with self.subTest(item=item):
+                self.checks = _valid_tools_list_checks() + [item]
+                self.rejected(diagnostic)
+
+    def test_zero_checks_and_zero_successes_are_rejected(self):
+        for raw in (b'[]', b'{}', b'null'):
+            with self.subTest(raw=raw):
+                self.rejected("must be a non-empty JSON array", raw=raw)
+        self.checks = [{"id": "tools-list", "status": "SKIPPED"}]
+        self.rejected("0 passed checks")
 
     def test_tampered_success_cannot_replace_required_check(self):
         self.checks[1]["id"] = "tools-list"

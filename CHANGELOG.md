@@ -5,6 +5,8 @@ All notable changes to `mcp-modern-boot35-starter` are documented in this file.
 ## [Unreleased]
 
 ### Fixed
+- Reject duplicate JSON keys and non-standard numeric constants in conformance checks and runner exit codes. Whitespace-only check IDs now fail verification.
+- Reject control characters and identifiers longer than 64 UTF-16 code units in demo order IDs, customer codes and export batch IDs before database access or progress reporting.
 - Match Host and Origin case-insensitively, normalize allowlist entries and reject wildcard hosts at startup. A concrete host may still use a wildcard port. Normalize endpoint slashes and reject blank paths.
 - Reject malformed UTF-8 before tool dispatch, including in chunked requests (HTTP `400`). Invalid or non-UTF-8 JSON charsets return `415`. Non-POST requests reaching the MCP servlet filter return `405` with `Allow: POST`. See [HTTP diagnostics](docs/TROUBLESHOOTING.md#http-errors-at-mcp).
 - Apply `TimeBoundHmacCodec` to primary and rotation keys. Reject future-dated state (`exp > now + ttl`), missing or invalid integer expiry, padded Base64URL and trailing JSON. Preserve health reporting for wrapped HMAC codecs.

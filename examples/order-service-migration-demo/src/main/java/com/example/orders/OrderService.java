@@ -21,13 +21,20 @@ public class OrderService {
         this.jdbcTemplate = jdbcTemplate;
     }
 
+    static void validateIdentifier(String field, String value) {
+        if (value == null || value.isBlank()) {
+            throw new OrderValidationException(field + " must not be blank");
+        }
+        if (value.length() > 64 || value.chars().anyMatch(Character::isISOControl)) {
+            throw new OrderValidationException(field + " must be at most 64 characters without controls");
+        }
+    }
+
     @PreAuthorize("hasRole('ORDER_READ')")
     @Tool(name = "lookup_order", description = "Look up an order by its order ID.")
     public OrderRecord lookupOrder(
             @ToolParam(description = "Unique order identifier, e.g. ORD-1001") String orderId) {
-        if (orderId == null || orderId.isBlank()) {
-            throw new OrderValidationException("orderId must not be blank");
-        }
+        validateIdentifier("orderId", orderId);
         List<OrderRecord> rows = jdbcTemplate.query(
             "SELECT order_id, customer_code, amount_cents, status FROM orders WHERE order_id = ?",
             (rs, rowNum) -> new OrderRecord(
@@ -49,12 +56,8 @@ public class OrderService {
             @ToolParam(description = "Unique order identifier, e.g. ORD-2001") String orderId,
             @ToolParam(description = "Customer account code, e.g. CUST-ACME") String customerCode,
             @ToolParam(description = "Order total in cents (must be positive)") long amountCents) {
-        if (orderId == null || orderId.isBlank()) {
-            throw new OrderValidationException("orderId must not be blank");
-        }
-        if (customerCode == null || customerCode.isBlank()) {
-            throw new OrderValidationException("customerCode must not be blank");
-        }
+        validateIdentifier("orderId", orderId);
+        validateIdentifier("customerCode", customerCode);
         // Insert first to prove @Transactional rolls back on business validation failure
         jdbcTemplate.update(
             "INSERT INTO orders (order_id, customer_code, amount_cents, status) VALUES (?, ?, ?, ?)",
