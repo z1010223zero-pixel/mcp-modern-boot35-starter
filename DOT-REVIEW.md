@@ -512,3 +512,14 @@ DOT025 P2 REOPENED 保持：同0.2.0 GAV的本轮生产字节前缀29ef0978f0565
 - DOT023 P1、DOT024/026/027/028/029 P2 OPEN和DOT025 REOPENED不变；本轮测试文件不改变发布封存、批准SHA、路径/注册名与codec归属或CI回归接线。主JAR同0.2.0 GAV仍异于已发布cfbf7f3fef25ef68，非公共制品被覆盖。DOT001–022限定VERIFIED、#1–3 CLOSED。无新增确定生产P1/P2。
 
 仅维护审计文档，未执行项目、触发CI、改main/Issue/release。
+
+
+## 审核记录 044 · 2027-01-02（UTC+8） — SSE client close and operator documentation
+
+审核对象：main `9cecf856e01c5d51ca01bd6291d61035c9648f14`（相对043向前4、落后0，6文件，测试与文档，生产及工作流未变）。独立模型 GPT-6.2 Astra Ultra。[CI53226830190/job164830319896](https://github.com/z1010223zero-pixel/mcp-modern-boot35-starter/actions/runs/53226830190/job/164830319896) Temurin17，184/184（14+9+145+5+11）零失败/错误/跳过；新增McpModernSseResumabilityAndClientAbortRealHttpTest 5/5。原Python conformance harness 11/11，固定24/24官方场景、80 SUCCESS/0 FAILURE/0 WARNING/5 SKIPPED/1 INFO、receipt_verified=True。构建0.2.0 JAR前缀ae0d2fc35373e874与043一致；artifacts18435773105/289195B SHA256 b5872b2b6bdf839a74dfa7c507428701e34ee13dafc083104048b975472b803c、18435728213/28848B SHA256 a4187ba58f142b1d65744e8462306194f5d967723284563f6b3da6bb1a723393（元数据、日志，未解包）。两公开tag及资产摘要未变。
+
+- 新Test:136–161 实际/MCP SSE首个progress后保留活动slot，正常同步调用仍成功、竞争流受控拒绝；关闭客户端响应body，再显式释放合作测试闩锁（原fixture McpModernObservationRealHttpTest:296等待gate），之后验证全部观测与guard计数归零、下一条流成功。新增实际客户端关闭路径，不证明断连单独导致阻塞业务取消、释放闩锁前资源清理或特定断连终态；非断线续传验收。:164–221 三密钥各四种有限状态用例，通过实际HTTP检查恢复行为、业务计数和合成公开响应/观测字段；不是跨节点/任意密钥或所有日志安全证明。:225–231 Last-Event-ID只用于新同步请求，未重连原流；:234–249空体/不支持版本的有限错误控制。
+- DOT028 P2仍OPEN：scripts/test_release_and_bom_scripts.py:25–87增加四个DocumentationTest（本地链接、操作文档关键词、版本一致性、advertised server版本），原7个release/4个BOM，合计15个；工作流仍未调用该套件，本轮“Ran 11 tests”只对应conformance verifier。文档修订与测试存在不等于独立通过；按041建议将15项具名测试接入CI失败门槛。
+- DOT023 P1、DOT024/026/027/029 P2 OPEN和DOT025 REOPENED均维持。主JAR同0.2.0 GAV仍异于已发布cfbf7f3fef25ef68，非公共制品被覆盖；既有发布封存、批准SHA、自定义归属/路径边界仍待验。DOT001–022限定VERIFIED、#1–3 CLOSED，无新增确定P1/P2。
+
+仅维护审计文档，未执行项目、触发CI、改main/Issue/release。
