@@ -25,9 +25,8 @@ def markdown_prose(path):
 
 class DocumentationTest(unittest.TestCase):
     def test_local_markdown_links(self):
-        entry_points = {ROOT / "README.md", ROOT / "CHANGELOG.md",
-                        ROOT / "docs/TROUBLESHOOTING.md", ROOT / "docs/PRODUCTION_CHECKLIST.md"}
-        for source in sorted(entry_points.union((ROOT / "docs").glob("*.md"))):
+        sources = [ROOT / "README.md", ROOT / "CHANGELOG.md", *sorted((ROOT / "docs").glob("*.md"))]
+        for source in sources:
             for href in re.findall(r"\]\(([^)\s]+)(?:\s+[^)]*)?\)", markdown_prose(source)):
                 link = urlsplit(href)
                 if link.scheme or link.netloc:
@@ -37,8 +36,7 @@ class DocumentationTest(unittest.TestCase):
                     target = (source.parent / path).resolve() if path else source
                     self.assertTrue(target.is_relative_to(ROOT), "Link escapes the repository")
                     self.assertTrue(target.exists(), f"Missing local target: {target}")
-                    # Also check heading links from the release and operator entry points.
-                    if source in entry_points and link.fragment and target.suffix == ".md":
+                    if link.fragment and target.suffix == ".md":
                         headings = re.findall(r"^#{1,6} +(.+)$", markdown_prose(target), re.M)
                         anchors = {re.sub(r"[^\w -]", "", h.lower()).replace(" ", "-") for h in headings}
                         self.assertIn(unquote(link.fragment), anchors)
