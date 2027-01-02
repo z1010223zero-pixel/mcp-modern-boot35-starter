@@ -14,6 +14,16 @@ the rotation and drain tests with at least two replicas.
   to the hosts and browser origins Tomcat should see, including relevant ports.
   With valid credentials, verify an allowed request succeeds, an untrusted
   Origin returns 403 and an untrusted Host returns 421 at the starter.
+- [ ] On the unreleased checkout, repeat a successful authenticated request
+  with one change at a time. Verify HTTP `400` for malformed UTF-8, an empty body
+  or malformed `Accept`, and `415` for missing or duplicate `Content-Type`,
+  `text/plain` or `application/json; charset=ISO-8859-1`. Verify non-POST methods
+  reaching the MCP filter return `405` with `Allow: POST`. Confirm no tool ran.
+  See [HTTP diagnostics](TROUBLESHOOTING.md#http-errors-at-mcp).
+- [ ] With observations enabled, restart async processing after redispatch.
+  Verify `onStartAsync` attaches the listener to the new cycle and final
+  `onComplete` closes the HTTP observation exactly once. Repeat with timeout
+  and error outcomes and check for unfinished stream observations.
 - [ ] If using Actuator, restrict `/actuator/health` to trusted probes and
   operators in the host filter chain. Set `management.endpoints.web.exposure.include=health`.
   Set both `management.endpoint.health.show-components` and
@@ -28,6 +38,10 @@ the rotation and drain tests with at least two replicas.
   replica. Set `mcp.modern.server.state.allow-ephemeral-key=false`. Align clocks,
   TTL and tenant-qualified principal identities. Keep secrets out of
   `requestState` because the signed payload remains readable.
+- [ ] With controlled test clocks, verify `TimeBoundHmacCodec` accepts otherwise
+  valid state at `exp == now + ttl` and rejects future-dated state with
+  `exp > now + ttl` (HTTP `400`, JSON-RPC `-32602`, no resume callback).
+  Test both primary and rotation keys using the verifier's clock and TTL.
 - [ ] Complete each phase on **all replicas** before advancing. Under
   `mcp.modern.server.state`, use the following [rolling configuration](MIGRATION_GUIDE.md#5-rotate-hmac-keys-without-losing-continuations).
 

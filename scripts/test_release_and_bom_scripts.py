@@ -1,14 +1,88 @@
-"""Regression tests for release packaging and resolved Boot dependencies."""
+"""Regression tests for release packaging, documentation and resolved Boot dependencies."""
 
 import json
+import re
 import shutil
 import tempfile
-import uuid
 import unittest
+import uuid
+import xml.etree.ElementTree as ET
 from pathlib import Path
+from urllib.parse import unquote, urlsplit
 
 from scripts import verify_bom_versions as bom
 from scripts import verify_release_artifacts as release
+
+
+ROOT = Path(__file__).resolve().parents[1]
+STARTER = ROOT / "starter/mcp-modern-boot35-starter"
+
+
+def markdown_prose(path):
+    text = path.read_text(encoding="utf-8")
+    return re.sub(r"^(```|~~~).*?^\1$", "", text, flags=re.M | re.S)
+
+
+class DocumentationTest(unittest.TestCase):
+    def test_local_markdown_links(self):
+        entry_points = {ROOT / "README.md", ROOT / "CHANGELOG.md",
+                        ROOT / "docs/TROUBLESHOOTING.md", ROOT / "docs/PRODUCTION_CHECKLIST.md"}
+        for source in sorted(entry_points.union((ROOT / "docs").glob("*.md"))):
+            for href in re.findall(r"\]\(([^)\s]+)(?:\s+[^)]*)?\)", markdown_prose(source)):
+                link = urlsplit(href)
+                if link.scheme or link.netloc:
+                    continue
+                with self.subTest(source=source.relative_to(ROOT), href=href):
+                    path = unquote(link.path)
+                    target = (source.parent / path).resolve() if path else source
+                    self.assertTrue(target.is_relative_to(ROOT), "Link escapes the repository")
+                    self.assertTrue(target.exists(), f"Missing local target: {target}")
+                    # Also check heading links from the release and operator entry points.
+                    if source in entry_points and link.fragment and target.suffix == ".md":
+                        headings = re.findall(r"^#{1,6} +(.+)$", markdown_prose(target), re.M)
+                        anchors = {re.sub(r"[^\w -]", "", h.lower()).replace(" ", "-") for h in headings}
+                        self.assertIn(unquote(link.fragment), anchors)
+
+    def test_operator_guides_cover_unreleased_contracts(self):
+        for guide in ("TROUBLESHOOTING.md", "PRODUCTION_CHECKLIST.md"):
+            prose = markdown_prose(ROOT / "docs" / guide)
+            for term in ("400", "415", "405", "Allow: POST", "onStartAsync", "onComplete",
+                         "TimeBoundHmacCodec", "exp > now + ttl"):
+                with self.subTest(guide=guide, term=term):
+                    self.assertIn(term, prose)
+
+    def test_release_versions_match_starter(self):
+        version = ET.parse(STARTER / "pom.xml").findtext("{*}version")
+        self.assertEqual(version, "0.2.0")
+        for module in ("starter/mcp-modern-boot35-consumer-smoke",
+                       "examples/order-service-migration-demo",
+                       "conformance/mcp-modern-boot35-conformance-fixture"):
+            with self.subTest(module=module):
+                pom = ET.parse(ROOT / module / "pom.xml")
+                self.assertEqual(pom.findtext("{*}version"), version)
+                dependencies = pom.findall("{*}dependencies/{*}dependency")
+                self.assertEqual([dep.findtext("{*}version") for dep in dependencies
+                                  if dep.findtext("{*}artifactId") == STARTER.name], [version])
+
+        changelog = (ROOT / "CHANGELOG.md").read_text(encoding="utf-8")
+        sections = re.findall(r"^## \[([^]]+)\]", changelog, re.M)
+        self.assertEqual(sections[:2], ["Unreleased", version])
+        readme = (ROOT / "README.md").read_text(encoding="utf-8")
+        self.assertIn(f"[![Maven Central {version}]", readme)
+        self.assertIn(f"Maven_Central-{version}-", readme)
+        self.assertIn(f"central.sonatype.com/artifact/io.github.z1010223zero-pixel/{STARTER.name}/{version})", readme)
+        self.assertIn(f"Version `{version}` is available on Maven Central", readme)
+        self.assertRegex(readme, rf"<artifactId>{STARTER.name}</artifactId>\s*<version>{re.escape(version)}</version>")
+
+    def test_advertised_server_version_is_independent_of_release(self):
+        main = STARTER / "src/main"
+        java = main / "java/io/github/mcpmodern/boot35/McpModernServerProperties.java"
+        self.assertRegex(java.read_text(encoding="utf-8"), r'private String serverVersion\s*=\s*"0\.1\.0";')
+        metadata = main / "resources/META-INF/spring-configuration-metadata.json"
+        properties = json.loads(metadata.read_text(encoding="utf-8"))["properties"]
+        self.assertEqual(len(properties), 16)
+        self.assertEqual([p["defaultValue"] for p in properties
+                          if p["name"] == "mcp.modern.server.server-version"], ["0.1.0"])
 
 
 class ReleaseArtifactsTest(unittest.TestCase):

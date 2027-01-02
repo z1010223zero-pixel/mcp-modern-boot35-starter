@@ -19,7 +19,7 @@ mvn -f poc/host-b-spring-ai-11/pom.xml -B -Plegacy-mcp-coexistence test
 
 ## MCP health is missing or out of service
 
-The unreleased starter registers `mcpModernHealthIndicator` when the servlet server
+Since 0.2.0, the starter registers `mcpModernHealthIndicator` when the servlet server
 and Actuator health are enabled. Check `management.health.mcpModern.enabled` and
 Actuator component visibility before diagnosing a missing `mcpModern` component.
 With details visible, look for `protocol`, `toolCount`, `hmacMode` and
@@ -27,20 +27,42 @@ With details visible, look for `protocol`, `toolCount`, `hmacMode` and
 codecs may omit the count or mode. A stopped transport or shut-down guard gives
 `OUT_OF_SERVICE`. Tomcat may already have stopped accepting connections.
 
-## POST /mcp returns 400, 413 or 415
+## HTTP errors at /mcp
 
-With the unreleased defaults, send one `Content-Type: application/json` header
-(415 if missing or invalid) and a well-formed `Accept: application/json, text/event-stream`
-(400 for malformed media ranges). For a 400 with JSON-RPC `-32020`, compare
+These checks describe the unreleased checkout. Use valid credentials and an
+allowed Host and Origin so the request reaches the default MCP filters.
+
+| HTTP status | What to check |
+| --- | --- |
+| `400` | Send a nonempty UTF-8 JSON body. Malformed UTF-8 bytes fail before dispatch, even inside a JSON string. Check for malformed media ranges in `Accept`. Try `Accept: application/json, text/event-stream`. |
+| `415` | Send exactly one `Content-Type: application/json` header. Missing, duplicate, malformed or unsupported types fail. Omit the charset or specify `charset=UTF-8`. Invalid and non-UTF-8 charsets fail even with valid body bytes. |
+| `405` | Use POST. Other methods reaching the framing filter return `Allow: POST`. Check whether a proxy or host filter handles OPTIONS first. |
+
+For a 400 with JSON-RPC `-32020`, compare
 `MCP-Protocol-Version` with `params._meta["io.modelcontextprotocol/protocolVersion"]`
 and check `Mcp-Method` and any required `Mcp-Name`.
 For `-32700`, check for excessive nesting or extra data after the JSON value.
 SDK 2.2.1 rejects bodies over 16 MiB with 413 even for chunked uploads.
 A reverse proxy can impose a smaller limit.
 
+## Observations stay open after async redispatch
+
+Servlet listeners belong to one async cycle. If a dispatch starts another
+cycle, the starter re-registers the listener on the new context in `onStartAsync`.
+Timeout and error callbacks record the outcome. The final `onComplete` runs
+unfinished stream cleanups and stops the HTTP observation exactly once.
+If it stays open, check that the last cycle completes and that any replacement
+filter reattaches its listener on every restart.
+
 ## Continuations fail intermittently during HMAC rotation
 
 If a retry with `requestState` returns HTTP 400 and JSON-RPC `-32602`, check whether the issuing and resuming replicas share keys, TTL and principal identity. Check clock skew. Compare secret **versions** in deployment configuration without logging tokens or key material. HMAC protects integrity. The payload remains readable.
+
+The unreleased `TimeBoundHmacCodec` rejects signed state when `exp > now + ttl`
+on the verifying node, including for rotation keys. A fast issuer or a shorter
+verifier TTL can cause this even with matching keys. Compare clocks and TTLs
+before rotating again. The accepted time window is `now <= exp <= now + ttl`
+in milliseconds. The host still owns replay protection.
 
 Use the following properties under `mcp.modern.server.state`. OLD and NEW stand for distinct secret values of at least 32 UTF-8 bytes each. Use shared secrets across replicas. Ephemeral keys cannot support this rollout.
 
